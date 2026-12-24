@@ -322,9 +322,9 @@ function traitInfo(p){
 function battlePanel(t){
  const b=t.battle,e=foes[b.id],p=s.people[t.i],ready=b.phase==='ready',done=b.phase==='result',st=combatStats(p);
  const title=ready?e.place+' · 遭遇':done?(b.win?'赶跑了'+e.name:'绕条小路'):'自动战斗 · '+weapons[p.weapon].name;
- const report=done?(b.win?e.win+(t.rescue?' 栗酥想跟你一起回村。':''):'没能赶跑'+e.name+'。拍拍身上的土，从旁边的小路继续走吧。'):e.intro;
- return '<section class="duel"><div class="line"><h2>'+title+'</h2><small>本次冒险</small></div>'+
- '<div class="fighters"><div>'+p.name+' <span id="allyHP"></span><progress id="allyLife" max="'+st.hp+'" value="'+st.hp+'"></progress></div>'+
+ const report=done?(b.win?e.win+(t.rescue?' 栗酥想跟你一起回村。':''):b.id===3?'巡桥鸦领着橘猫躲进了树洞。下次带个力气大的伙伴来帮忙吧。':'没能赶跑'+e.name+'。拍拍身上的土，从旁边的小路继续走吧。'):e.intro;
+ return '<section class="duel"><div class="line"><h2>'+title+'</h2><small>'+(ready?'选择武器 · 普通品质':e.place)+'</small></div>'+
+ '<div class="fighters"><div>'+p.name+' · '+p.kind+' <span id="allyHP"></span><progress id="allyLife" max="'+st.hp+'" value="'+st.hp+'"></progress></div>'+
  '<div>'+e.name+' <span id="foeHP"></span><progress id="foeLife" max="'+e.hp+'" value="'+e.hp+'"></progress></div></div>'+
  '<canvas aria-label="'+p.name+' 对战 '+e.name+'" id="arena" width="320" height="80"></canvas>'+
  '<p class="report" id="fightText">'+report+'</p>'+
@@ -413,8 +413,8 @@ function drawBattle(now){
  const a=action(true),d=action(false),age=ms-(prev?.at??-999);
  const lunge=k=>k?Math.max(0,1-Math.abs(ms-k.at)/(ms<k.at?410:260)):0;
  const recoil=age<160&&prev.damage?Math.round(5*(1-age/160)):0;
- const melee=weapon<2,enemyX=230-Math.round(54*lunge(d))+(prev?.hero?recoil:0);
- const heroX=90+Math.round((melee?88:12)*lunge(a))-(prev?.hero?0:recoil);
+ const melee=weapon<2,enemyX=230-Math.round(18*lunge(d))+(prev?.hero?recoil:0);
+ const heroX=90+Math.round((melee?96:12)*lunge(a))-(prev?.hero?0:recoil);
  const bounce=Math.round(2*Math.sin(now/210));
  r(heroX-19,68,39,3,'#ad8756');r(enemyX-19,68,38,3,'#ad8756');
  const frame=Math.floor(now/(a?85:155))%6;
@@ -430,6 +430,11 @@ function drawBattle(now){
    const v=Math.max(0,u-i*.035);
    r(heroX+27+(enemyX-heroX-32)*v,44-Math.sin(v*3.14)*12,6-i,6-i,weapon===3?['#7536af','#deaaff','#fffcac','#fff'][i]:'#645067')
   }
+ }
+ if(d&&d.at>ms){
+  const u=1-(d.at-ms)/470;
+  const dx=enemyX-14+(heroX-enemyX+26)*u,dy=48-14*Math.sin(u*Math.PI);
+  r(dx+4,dy,7,3,'#fffac2');r(dx-3,dy-3,8,8,'#5a3534');r(dx-2,dy-2,6,5,'#f57451');r(dx,dy-2,3,2,'#ffde78')
  }
  if(prev&&age<600){
   const x=prev.hero?enemyX:heroX;
@@ -735,6 +740,7 @@ function receipt(){
 function actionLabel(){
  if(s.trip)return [s.trip.battle?({ready:'选择武器',fight:'战斗中',result:'查看战果'})[s.trip.battle.phase]:'继续探险 →','tab1'];
  const step=villageStep(s);if(step)return [step.label,step.cmd];
+ if(s.savedCat&&s.levels.every(l=>l>=2))return ['试玩主线完成 · 再访雾桥消耗 1 苹果','tab1'];
  return [(s.count?'再访雾桥':'探索雾桥')+' · 消耗 1 苹果','tab1']
 }
 
@@ -907,16 +913,28 @@ function paintPlot(site,t){
  const edge=hot?(valid?'#acff88':'#ff8561'):'#fff2a3',ink='#522d1d';
  ctx.save();
  const rect=(x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(x,y,w,h)};
- const ground=fieldY,y=site.job===0?5:ground-54;
+ ctx.textAlign='center';ctx.font='bold 12px "Microsoft YaHei",sans-serif';
  if(site.job!==0){
-  rect(x-44,ground-22,88,22,'#955537');rect(x-42,ground-20,84,17,'#d49d58');
-  for(let k=-40;k<40;k+=10){rect(x+k,ground-19,6,2,edge);rect(x+k,ground-7,6,2,edge)}
-  for(const dx of [-42,36]){rect(x+dx,ground-34,7,34,ink);rect(x+dx+2,ground-32,3,28,'#f9bb70')}
-  for(const dx of [-23,17]){rect(x+dx,y+24,6,ground-y-32,ink);rect(x+dx+2,y+24,2,ground-y-34,'#da9559')}
+  // A vertical timber sign, with its foot planted on the same path as the workers.
+  const base=fieldY,y=base-63,trim=hot?edge:'#e4a35a';
+  rect(x-44,base-7,88,7,'#91562f');rect(x-41,base-9,82,6,'#ce8747');
+  for(const dx of [-41,34]){
+   rect(x+dx,base-22,7,22,ink);rect(x+dx+2,base-20,3,17,'#b4713d');
+   rect(x+dx+1,base-20,5,3,trim)
+  }
+  rect(x-6,y+16,12,base-y-17,ink);rect(x-4,y+21,8,base-y-25,'#93512f');
+  rect(x-3,y+24,2,base-y-28,'#d08744');
+  rect(x-30,y+2,60,23,ink);rect(x-28,y,56,27,ink);
+  rect(x-28,y+4,56,18,'#b76c39');rect(x-26,y+2,52,20,trim);
+  rect(x-25,y+2,50,2,'#ffe6a4');rect(x-26,y+22,52,3,'#854229');
+  for(const dx of [-23,20]){rect(x+dx,y+11,3,4,ink);rect(x+dx,y+11,2,2,'#f9d887')}
+  ctx.fillStyle='#482319';ctx.font='bold 14px "Microsoft YaHei",sans-serif';
+  ctx.fillText(siteName(site.job),x,y+18);
+  ctx.font='bold 12px "Microsoft YaHei",sans-serif'
+ }else{
+  rect(x-34,5,68,26,ink);rect(x-32,7,64,22,edge);rect(x-30,9,60,18,'#24584c');
+  ctx.fillStyle='#fff7d1';ctx.fillText('升级农田',x,22)
  }
- rect(x-34,y,68,26,ink);rect(x-32,y+2,64,22,edge);rect(x-30,y+4,60,18,'#24584c');
- ctx.textAlign='center';ctx.fillStyle='#fff7d1';ctx.font='bold 12px "Microsoft YaHei",sans-serif';
- ctx.fillText(site.job?siteName(site.job)+'地块':'升级农田',x,y+17);
  if(!drag?.moved&&h){
   const hx=Math.round(h[0]),hy=22+Math.floor(Math.sin(t/200)*3);
   rect(hx-23,hy-15,46,18,ink);rect(hx-21,hy-13,42,14,edge);
@@ -940,7 +958,7 @@ function sync(){
  if(ms<=0)return false;
  lastTime=now;const buildingNow=s.build,node=s.trip?.node,sold=s.market.sold,got=advance(s,ms);
  got.forEach((n,j)=>reward(j,n));
- if(got[2])flash('集市售出 '+names[s.market.item]+' × '+(s.market.sold-sold)+' · 金币 +'+got[2])
+ if(got[2]&&tab!==1)flash('集市售出 '+names[s.market.item]+' × '+(s.market.sold-sold)+' · 金币 +'+got[2])
  if(buildingNow&&!s.build){flash(s.history[0]);return true}
  return got.some(Boolean)||node!==s.trip?.node
 }
@@ -1155,7 +1173,7 @@ function paint(t){
 const icons=['food','wood','coin'],label=['居民','探险','集市','日志'],navIcon=['home','map','coin','letter'];
 function img(id){return '<img alt="" src="'+images[id.includes('/')?id:'Icons/'+id]+'">'}
 function btn(text,cmd,style='',off=false){return '<button class="'+style+'" data-c="'+cmd+'" '+(off?'disabled':'')+'>'+text+'</button>'}
-function who(p){return '<div class="portrait">'+img('Cast/'+animal(p)+'-walk')+'</div><div class="person"><b>'+p.name+'</b> · '+p.kind+'<small>'+p.traits.join(' · ')+'</small><small>力 '+p.power+'　敏 '+p.wit+'　亲 '+p.charm+'</small></div>'}
+function who(p){return '<div class="portrait">'+img('Cast/'+animal(p)+'-walk')+'</div><div class="person"><b>'+p.name+'</b> · '+p.kind+'<small title="'+p.traits.map(k=>k+' · '+traits[k]).join(' / ')+'">'+p.traits.join(' · ')+'</small><small>力 '+p.power+'　敏 '+p.wit+'　亲 '+p.charm+'</small></div>'}
 function hero(id,title,body){return '<section class="hero">'+img(id)+'<div><h2>'+title+'</h2><p>'+body+'</p></div></section>'}
 function foot(a,b){return '<div class="foot"><span>'+a+'</span>'+b+'</div>'}
 function production(){
@@ -1191,7 +1209,7 @@ function clock(){
  if(notice.textContent!==title||notice.dataset.c!==cmd){
   notice.dataset.c=cmd;notice.textContent=title
  }
- $('toast').hidden=performance.now()>until||!feedback;
+ $('toast').hidden=(tab===1&&!!s.trip)||performance.now()>until||!feedback;
  $('toast').textContent=feedback;
 }
 function render(){
