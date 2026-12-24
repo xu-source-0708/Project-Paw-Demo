@@ -29,7 +29,8 @@ header,nav,.line,.row,.chip,.controls,.group{display:flex;align-items:center;gap
 #posts button small{font-size:.86em;margin-left:6px}
 #ghost{position:fixed;width:11.48vw;height:calc(var(--h)*.75);pointer-events:none;transform:translate(-50%,-70%);z-index:8}
 #ghost img{position:absolute;width:600%;height:100%;object-fit:fill;image-rendering:pixelated}
-#ghost{overflow:hidden}#toast{bottom:calc(var(--bar) + var(--h) + 56px)}
+#ghost{overflow:hidden}
+#ghost.offDuty::after{content:"松手待命";position:absolute;bottom:0;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:min(14px,2.4vw);background:#ffe6b4;border:2px solid #532d21;padding:1px 4px;border-radius:6px}#toast{bottom:calc(var(--bar) + var(--h) + 56px)}
 #overlay{bottom:calc(var(--bar) + var(--h) + 12px)}#overlay main{max-height:calc(100vh - var(--bar) - var(--h) - 42px)}
 @media(max-width:900px){#posts button{padding:3px}#posts button small{display:none}#notice{font-size:12px;max-width:35vw;padding:6px 9px}}
 
@@ -824,16 +825,68 @@ function pose(i,action,x,t,left=false,travel=false){
  }
  ctx.restore();if(!guest)hits.push([x,i,action,f,footY]);
 }
-function dutyRest(i,x,t){
- const kind=animal(s.people[i]);
- const order=['idle','look','idle','idle'];
- const duration=a=>clips[kind+(a==='rise'?'lie':a)].d.reduce((sum,n)=>sum+n,0);
- let clock=(Math.floor(t*(1+i*.037))+i*2021)%order.reduce((sum,a)=>sum+duration(a),0);
- for(const a of order){
-  const length=duration(a);
-  if(clock<length){pose(i,a==='rise'?'lie':a,x,a==='rise'?length-1-clock:clock,true);return}
-  clock-=length
+// Reuse the actors' grip and anticipation frames. All prop coordinates are
+// relative to the worker's feet, on the same pixel grid as the village.
+function workPose(i,job,x,t){
+ if(!inTown(i)||drag?.moved&&drag.i===i)return;
+ const kind=animal(s.people[i]),chop=job===1,sell=job===2;
+ const phase=(Math.floor(t)+i*607)%(chop?1720:sell?3000:2400);
+ const rect=(a,b,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(a,b,w,h)};
+ const ink='#4a241a',cream='#ffe6b4',gold='#f4ba41',oak='#804735';
+ const sheet=art[clips[kind+(chop?'hoe':'eat')].id];
+ x=Math.round(x);
+ ctx.save();ctx.translate(x,fieldY);
+ let f;
+ if(chop){
+  const hit=phase-760;
+  f=phase<350?0:phase<660?1:phase<760?0:phase<1110?2:0;
+  // The trunk sits at the blade's impact point. Only the crown shakes.
+  const shake=hit>=0&&hit<210?[2,-2,1][Math.floor(hit/70)]:0;
+  rect(40,-48,14,48,ink);rect(42,-46,10,44,oak);rect(42,-44,3,39,'#da9559');
+  rect(39,-29,8,4,cream);rect(40,-26,5,2,ink);
+  ctx.drawImage(art['World/tree'],0,0,84,60,17+shake,-81,60,43);
+  // Clip out the old hoe tip, keeping both paws and the moving shaft.
+  const [ax,ay]=[[33,-36],[18,-60],[38,-28]][f];
+  ctx.save();ctx.beginPath();ctx.rect(-48,-88,96,96);ctx.rect(ax-5,ay-6,18,21);ctx.clip('evenodd');
+  ctx.drawImage(sheet,96*f,0,96,96,-48,-88,96,96);ctx.restore();
+  ctx.save();ctx.translate(ax,ay);
+  rect(-6,-2,9,5,ink);rect(-5,0,7,2,'#da9559');
+  for(let u=-3;u<=8;u++){
+   const half=4+Math.max(0,Math.floor((u+1)/2));
+   rect(u,-half,1,half*2+1,ink);
+   if(u>-3&&u<8)rect(u,1-half,1,half*2-1,u>=6?'#fff6db':u>1?'#c4d6db':'#81909d')
+  }
+  ctx.restore();
+  if(hit>=0&&hit<390)for(let n=0;n<4;n++){
+   const u=hit/390,a=40-Math.round((10+n*5)*u),b=-29+Math.round(32*u*u-(n%2?49:25)*u)-n*2;
+   rect(a,b,5,3,oak);rect(a,b,4,2,cream)
+  }
+ }else{
+  const raised=phase>=500&&phase<(sell?1850:1280);
+  f=raised?6:phase<250?7:5;
+  ctx.drawImage(sheet,96*f,0,96,96,-48,-88,96,96);
+  const lift=raised?Math.min(1,(phase-500)/240,((sell?1850:1280)-phase)/240):0;
+  const a=11+Math.round(lift*14),b=-16-Math.round(lift*(sell?17:8));
+  // A sleeve and paw connect the held object to the body.
+  for(let n=0;n<=6;n++){
+   const px=10+Math.round((a-10)*n/6),py=-15+Math.round((b+17)*n/6);
+   rect(px-3,py-3,7,8,ink);rect(px-2,py-2,5,6,kind==='cat'?'#ffa960':'#fff6db')
+  }
+  ctx.drawImage(art[sell?'Icons/food':'Icons/letter'],a-10,b-10,20,20);
+  if(sell){
+   rect(6,-12,35,12,ink);rect(8,-10,31,8,oak);rect(8,-7,31,2,'#da9559');
+   for(const dx of [8,20,30])ctx.drawImage(art['Icons/food'],dx,-21,13,13);
+   if(lift===1&&phase%500<310){
+    rect(12,-25,5,6,ink);rect(13,-22,3,2,'#f48d7b');
+    for(let n=0;n<3;n++){rect(24+n*6,-48+n*4,4,7,ink);rect(25+n*6,-47+n*4,2,5,gold)}
+   }
+  }else{
+   rect(16,-14,25,14,ink);rect(18,-12,21,10,oak);
+   for(let n=0;n<3;n++)rect(19,-14+n*3,19,2,cream);
+   if(phase>=1280&&phase<1740)rect(26,-14,5,4,'#df5343')
+  }
  }
+ ctx.restore();hits.push([x,i,chop?'chop':sell?'sell':'sort',f,fieldY])
 }
 function paint(t){
  const away=view==='forest'&&s.trip,bridge=away?485:townBridge;
@@ -861,8 +914,8 @@ function paint(t){
  if(s.post){
  sprite('World/mailbox',697,116);if(s.won){sprite('World/chest',600,116);sprite('Icons/bell',646,43)}
  const workers=atJob(3);
- workers.forEach((i,k)=>{const x=workers.length===1?628+(s.post.ms?Math.round(46*Math.sin(t/1100)):0):622+k*44;
- if(s.post.ms)pose(i,'walk',x,t,true,true);else dutyRest(i,x,t)});
+ workers.forEach((i,k)=>{const x=workers.length===1?643+(s.post.ms?Math.round(31*Math.sin(t/1100)):0):625+k*52;
+ if(s.post.ms)pose(i,'walk',x,t,Math.cos(t/1100)<0,true);else workPose(i,3,x,t)});
  }
  if(hover>=0&&(drag||performance.now()<focusUntil)){
  const [a,b]=zones[hover];ctx.save();ctx.fillStyle='#ffdf5945';ctx.strokeStyle='#ffed82';ctx.lineWidth=2;ctx.beginPath();ctx.roundRect(a,6,b-a,116,8);ctx.fill();ctx.stroke();ctx.restore()
@@ -870,11 +923,10 @@ function paint(t){
  for(let job=0;job<3;job++){
  let group=atJob(job);
  group.forEach((i,k)=>{
- const z=(t+3100*i)%23000,dx=(k-(group.length-1)/2)*Math.min(56,114/Math.max(1,group.length-1));
- let x=Math.min(464,(group.length>1?[134,285,414]:[157,307,437])[job]+dx);
- if(group.length===1&&job>0)x+=Math.round(30*(z<9500?2*z/9500-1:z<17200?1:1-2*(z-17200)/5800));
- const action=job===0?'hoe':z<9500?(job===2?'carry':'walk'):z<11000?'stretch':z<15200?'sleep':z<17200?'eat':'walk';
- pose(i,action,x,z>=17200?z-17200:z>=15200?z-15200:z>=11000?z-11000:z>=9500?z-9500:z,z>=17200&&action==='walk')
+ const dx=(k-(group.length-1)/2)*Math.min(56,110/Math.max(1,group.length-1));
+ const x=(group.length>1?[134,273,402]:[157,287,412])[job]+dx;
+ if(job===0)pose(i,'hoe',x,t+3100*i);
+ else workPose(i,job,x,t)
  })}
  if(s.build)paintWork(s.build,t);
  for(const i of atJob(-1))roam(i,t);
@@ -900,7 +952,7 @@ function production(){
  }).join('')+'</div>'
 }
 function residents(){
- return '<p class="hint">'+(!s.count&&s.helped.includes(false)?'<b class="tag">第一盏灯 · 约 5 分钟</b>　帮居民各做一次活，立即拿到物资。':'居民持续生产，换岗保留原岗位进度。')+'</p>'+production()+s.people.map((p,i)=>'<div class="row">'+who(p)+(s.trip?.i===i?btn('在途 · '+jobName(p.job)+' 暂停','tab1','on'):jobs.concat('驿站').map((j,n)=>btn(j,'job'+i+n,p.job===n?'on':'')).join(''))+'</div>').join('')+
+ return '<p class="hint">'+(!s.count&&s.helped.includes(false)?'<b class="tag">第一盏灯 · 约 5 分钟</b>　帮居民各做一次活，立即拿到物资。':'拖到空地待命，拖到其他建筑换岗。原岗位进度会保留。')+'</p>'+production()+s.people.map((p,i)=>'<div class="row">'+who(p)+(s.trip?.i===i?btn('在途 · '+jobName(p.job)+' 暂停','tab1','on'):jobs.concat('驿站').map((j,n)=>btn(j,'job'+i+n,p.job===n?'on':'')).join(''))+'</div>').join('')+
  foot(s.won?'驿站已开门 · 已探访 '+s.count+' 次':s.count?'驿站已开门，查看订单':'去雾桥找回邮袋，修好旧驿。',s.count&&!s.won?btn('查看驿站','tab2','go'):btn(s.trip?.node?'继续探险':s.trip?'查看行程':'挑选探险队员','tab1','go'))
 }
 function duration(seconds){return Math.floor(seconds/60)+'分'+String(seconds%60).padStart(2,'0')+'秒'}
@@ -1028,12 +1080,16 @@ function target(e){
  if(el)return Number(el.dataset.c.at(-1));
  const [x,y]=point(e);return y<0||y>128?-1:zones.findIndex(([a,b],i)=>(s.levels[i]||workSite(s)?.job===i)&&x>=a&&x<=b);
 }
+function canRestHere(i,j,x,y){
+ return view==='town'&&inTown(i)&&s.people[i].job>=0&&!s.build&&j<0&&
+  x>=0&&x<=836&&y>=0&&y<=128&&Math.abs(x-townBridge)>68
+}
 function residentAt(e){
  const [x,y]=point(e);if(view!=='town')return;
  return hits.filter(([cx,,,,foot])=>Math.abs(x-cx)<31&&y>=foot-65&&y<=foot+4).sort(([a],[b])=>Math.abs(a-x)-Math.abs(b-x))[0];
 }
 function cancel(){
- selected=-1;drag=null;hover=-1;$('ghost').hidden=true;$('road').style.cursor='default'
+ selected=-1;drag=null;hover=-1;$('ghost').hidden=true;$('ghost').classList.remove('offDuty');$('road').style.cursor='default'
 }
 function post(j){
  const site=workSite(s);if(site&&(site.job===j||site.worker===selected)){cancel();flash(villageStep(s).label);return}
@@ -1055,6 +1111,7 @@ road.onpointermove=e=>{
  if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>4)drag.moved=true;
  if(!drag.moved)return;
  hover=target(e);road.style.cursor='grabbing';
+ $('ghost').classList.toggle('offDuty',canRestHere(drag.i,hover,...point(e)));
  const ghost=$('ghost');ghost.hidden=false;ghost.style.left=e.clientX+'px';ghost.style.top=e.clientY+'px'
 };
 road.onpointerup=e=>{
@@ -1068,9 +1125,14 @@ road.onpointerup=e=>{
   const msg=growVillage(s,i,j);
   if(s.build){s.build.from=Math.round(from);tab=-1;view='town'}
   flash(msg)
- }else if(site&&site.worker===i)flash(villageStep(s).label);
+ }else if(canRestHere(i,j,x,y)){
+  const p=s.people[i];
+  p.job=-1;
+  wanderers.set(p,newRoamer(Math.max(36,Math.min(798,Math.round(x))),performance.now()));
+  flash(p.name+' 已待命')
+ }else if(site&&site.worker===i&&!s.levels[site.job])flash(villageStep(s).label);
  else if(j>=0)assign(i,j);else flash('已放回原处')
- }else{drag=null;selected=i;flash(s.people[i].name+' · 点建筑安排工作')}
+ }else{drag=null;selected=i;flash(s.people[i].name+(s.people[i].job>=0?' · 拖到空地待命，拖到其他建筑换岗':' · 点建筑安排工作'))}
  }else if(view==='forest'||x>520&&x<605&&s.trip){cancel();tab=1}
  else if(selected>=0&&j===3){tab=-1;post(3)}
  else if(s.post&&x>596&&x<706){cancel();tab=2}
