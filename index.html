@@ -126,6 +126,36 @@ header,nav,.line,.row,.chip,.controls,.group{display:flex;align-items:center;gap
 #notice{max-width:42vw}
 @media(max-width:680px){#notice{max-width:94vw;bottom:calc(var(--bar) + var(--h) + 54px)}#notice small{font-size:12px}}
 
+.duel{display:grid;gap:8px}
+.duel canvas{position:static;display:block;image-rendering:pixelated}
+#arena{width:100%;border:3px solid #57312d;border-radius:8px}
+.fighters,.arsenal{display:grid;gap:10px;grid-template-columns:1fr 1fr}
+.fighters>div{font-weight:bold}
+.fighters span{float:right;font-size:14px}
+.fighters progress,#foeLife{display:block;width:100%;height:11px;margin:3px 0 0}
+#foeLife{accent-color:#d75441}
+#foeLife::-webkit-progress-value{background:#d75441}
+#allyLife::-webkit-progress-value{background:#36826b}
+.report{font-size:15px;line-height:1.4}
+.arsenal{grid-template-columns:repeat(4,1fr);gap:7px}
+.arsenal button{padding:5px;min-width:0}
+.arsenal small{display:block;font-size:12px;font-weight:normal;color:inherit}
+.duel .weaponIcon{width:32px;height:32px;display:inline-block;vertical-align:middle}
+.perks{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}
+.perks span{background:#f5dfad;border-radius:6px;font-size:13px;padding:4px 7px}
+.perks b{color:#734620}
+#panel:has(.duel){width:min(700px,96vw);padding:12px 18px}
+#panel:has(.duel) nav{margin:6px 0}
+@media(max-height:840px){
+ #panel:has(.duel) nav,#panel:has(.duel)>.foot{display:none}
+ #panel:has(.duel){width:min(620px,96vw)}
+ .duel{gap:5px}
+ .duel #arena{width:min(100%,68vh);justify-self:center}
+ .duel .weaponIcon{height:23px;width:23px}
+ .duel .perks{margin:0}
+}
+@media(max-width:540px){.arsenal{grid-template-columns:1fr 1fr}.duel .line{flex-wrap:wrap}}
+
 </style><aside id=return hidden></aside><body><canvas id=desk width=1672 height=941></canvas><canvas id=road width=836 height=128></canvas>
 <div id=posts></div><div id=ghost hidden></div>
 <div id=toast role=status hidden></div>
@@ -152,7 +182,7 @@ function start(s,i){
 function income(s){
  const rates=[0,0,0];
  s.people.forEach(({job},i)=>{
-  if(s.build?.worker!==i&&s.build?.job!==job&&s.trip?.i!==i&&rules.jobs[job])rates[job]+=rules.jobs[job].amount*(s.levels?.[job]??1)
+  if(s.build?.worker!==i&&s.build?.job!==job&&s.trip?.i!==i&&rules.jobs[job])rates[job]+=rules.jobs[job].amount*(s.levels?.[job]??1)*(s.market?workFactor(s.people[i],job):1)
  });
  if(s.market)rates[2]=0;
  return rates
@@ -174,6 +204,7 @@ function advance(s,ms){
   return first.map((v,i)=>v+rest[i])
  }
  prepare(s);s.elapsed+=ms;
+ if(s.trip?.battle)tickBattle(s,ms);
  const gained=s.market?produce(s,ms):income(s).map((rate,j)=>{
   const sum=s.credit[j]+rate*ms,units=Math.floor(sum/unitMs);
   s.credit[j]=sum%unitMs;s[keys[j]]+=units;return units;
@@ -208,6 +239,211 @@ function act(s,index,roll=1+Math.floor(Math.random()*6)){
 function ready(s){return !s.won&&s.wood>=rules.repair.wood&&s.gold>=rules.repair.gold&&s.count>=rules.repair.trips}
 function repair(s){if(ready(s)){s.wood-=rules.repair.wood;s.gold-=rules.repair.gold;s.won=true;note(s,'灯笼亮了。第一位旅客把湿漉漉的脚印留在门前。驿站已修复，可以继续经营和探险。')}}
 
+// The same trait rules apply to every species. Save the chosen pair on the resident.
+const traits={
+ 勤劳:'农田、林场产量 +20%',贪睡:'农田、林场产量 −15%，生命 +20%',
+ 好斗:'攻击 +20%',胆小:'攻击 −10%，闪避 15%',贪吃:'出发多吃 1 个苹果，生命 +30%',
+ 幸运:'胜利时 40% 多捡 1 件战利品',精打细算:'摆摊时每单 25% 多赚 1 金币',天生神力:'伐木效率和攻击各 +10%'
+};
+const profiles=[['勤劳'],['好斗','贪睡'],['幸运','精打细算'],['胆小','天生神力'],['贪吃','好斗']];
+function equipResident(p,i){
+ p.traits??=profiles[i%profiles.length].slice();p.weapon??=0;return p
+}
+function prepareParty(a){
+ [...a.people,...(a.nextResidents||[])].forEach(equipResident);
+ return a
+}
+const has=(p,k)=>!!p?.traits?.includes(k);
+const tripCost=p=>has(p,'贪吃')?2:1;
+const workFactor=(p,j)=>1+(has(p,'勤劳')?.2:0)-(has(p,'贪睡')?.15:0)+(j===1&&has(p,'天生神力')?.1:0);
+function saleBonus(a,random=Math.random){
+ return a.people.some((p,i)=>p.job===2&&a.trip?.i!==i&&a.build?.worker!==i&&has(p,'精打细算'))&&random()<.25?1:0
+}
+const weapons=[
+ {name:'木剑',hit:12,delay:1250,tip:'均衡挥砍'},
+ {name:'木锤',hit:21,delay:2100,tip:'蓄力重击'},
+ {name:'弹弓',hit:7,delay:750,tip:'快速连射'},
+ {name:'魔杖',hit:9,delay:1300,tip:'40% 双倍伤害'}
+];
+const foes=[
+ {name:'果冻团',hp:96,hit:8,place:'苹果林',intro:'这团果冻一路滚，沿路的苹果全粘在了身上。',win:'果冻团打了个喷嚏，苹果咕噜噜滚了回来。',item:0},
+ {name:'草帽菇',hp:108,hit:10,place:'渡口小径',intro:'蘑菇顶着一只草帽，守着路边的木料，谁靠近就撞谁。',win:'草帽扣住了蘑菇。趁它还在找路，你捡起了一块木料。',item:1},
+ {name:'雾角团',hp:120,hit:12,place:'桥头石阶',intro:'雾里有两只角。往下看，石阶上的零钱正一枚枚往雾里跑。',win:'雾散了。石阶缝里还卡着亮闪闪的零钱。',item:2},
+ {name:'栗壳怪',hp:139,hit:14,place:'栗树林',intro:'一只橘猫躲在树上。树下的栗子壳伸出两只脚，正往树干上爬。',win:'栗壳怪滚下了山坡，橘猫抱着树干慢慢滑了下来。',item:1}
+];
+function encounter(a){
+ const t=a.trip;
+ const id=t.node==='near'?t.trail:a.count&&!a.savedCat?3:2;
+ t.battle={id,phase:'ready',time:0};
+}
+function combatStats(p){
+ return {hp:100+(has(p,'贪睡')?20:0)+(has(p,'贪吃')?30:0),
+  hit:Math.round(weapons[p.weapon].hit*(100+(has(p,'好斗')?20:0)+(has(p,'天生神力')?10:0)-(has(p,'胆小')?10:0))/100)}
+}
+// Roll once per encounter. A reload replays the same impact schedule from the saved time.
+function fight(a,random=Math.random){
+ const t=a.trip,b=t?.battle;if(b?.phase!=='ready')return;
+ const p=a.people[t.i],w=weapons[p.weapon],e=foes[b.id],stats=combatStats(p);
+ let hp=stats.hp,enemy=e.hp,next=w.delay,retort=1620;
+ Object.assign(b,{phase:'fight',events:[],hp,enemy,weapon:p.weapon});
+ while(hp>0&&enemy>0){
+  const hero=next<=retort,at=hero?next:retort;
+  const burst=hero&&p.weapon===3&&random()<.4;
+  const damage=hero?stats.hit*(burst?2:1):has(p,'胆小')&&random()<.15?0:e.hit;
+  if(hero){enemy=Math.max(0,enemy-damage);next+=w.delay}
+  else{hp=Math.max(0,hp-damage);retort+=1620}
+  b.events.push({at,hero,damage,burst,hp,enemy})
+ }
+ b.win=hp>0;b.end=b.events.at(-1).at+650;
+ b.extra=b.win&&has(p,'幸运')&&random()<.4;
+}
+function tickBattle(a,ms){
+ const t=a.trip,b=t?.battle;if(b?.phase!=='fight')return false;
+ b.time=Math.min(b.time+ms,b.end);
+ if(b.time<b.end)return false;
+ b.phase='result';
+ if(b.win){
+  const e=foes[b.id];b.amount=b.extra?2:1;t.loot[e.item]+=b.amount;
+  if(b.id===3&&!a.savedCat)t.rescue=true
+ }
+ return true
+}
+function leaveBattle(a){
+ const t=a.trip,b=t?.battle;
+ if(b?.phase!=='result')return;
+ const e=foes[b.id];
+ note(a,a.people[t.i].name+(b.win?'赶走了'+e.name+'，捡到'+names[e.item]+' × '+b.amount:'绕过了'+e.name+'，继续赶路。'));
+ delete t.battle
+}
+
+function traitInfo(p){
+ return '<div class="perks">'+p.traits.map(k=>'<span><b>'+k+'</b> '+traits[k]+'</span>').join('')+'</div>'
+}
+function battlePanel(t){
+ const b=t.battle,e=foes[b.id],p=s.people[t.i],ready=b.phase==='ready',done=b.phase==='result',st=combatStats(p);
+ const title=ready?e.place+' · 遭遇':done?(b.win?'赶跑了'+e.name:'绕条小路'):'自动战斗 · '+weapons[p.weapon].name;
+ const report=done?(b.win?e.win+(t.rescue?' 栗酥想跟你一起回村。':''):'没能赶跑'+e.name+'。拍拍身上的土，从旁边的小路继续走吧。'):e.intro;
+ return '<section class="duel"><div class="line"><h2>'+title+'</h2><small>本次冒险</small></div>'+
+ '<div class="fighters"><div>'+p.name+' <span id="allyHP"></span><progress id="allyLife" max="'+st.hp+'" value="'+st.hp+'"></progress></div>'+
+ '<div>'+e.name+' <span id="foeHP"></span><progress id="foeLife" max="'+e.hp+'" value="'+e.hp+'"></progress></div></div>'+
+ '<canvas aria-label="'+p.name+' 对战 '+e.name+'" id="arena" width="320" height="80"></canvas>'+
+ '<p class="report" id="fightText">'+report+'</p>'+
+ (ready?'<div class="arsenal">'+weapons.map((w,i)=>btn('<canvas class="weaponIcon" width="32" height="32" data-weapon="'+i+'"></canvas><b>'+w.name+'</b><small>'+w.tip+'</small>','gear'+i,p.weapon===i?'on':'')).join('')+'</div>'+
+ traitInfo(p)+'<div class="line"><b>攻击 '+st.hit+' · 每 '+weapons[p.weapon].delay/1000+' 秒一次</b>'+btn('开始战斗','fight','go')+'</div>':
+ done?'<div class="line"><b>'+(b.win?(b.extra?'幸运加成 · ':'')+'返村带回 '+names[e.item]+' × '+b.amount:'没有战利品 · 保留冒险进度')+'</b>'+btn('继续赶路','onward','go')+'</div>':
+ traitInfo(p)+'<div class="line"><small>收起后会继续战斗，结束后等你回来。</small>'+btn('收起','hide')+'</div>')+'</section>'
+}
+// Integer-pixel weapon silhouettes, shared by equipment cards and combat frames.
+function weaponArt(g,id,x,y,angle){
+ const ink='#452733',gold='#ffc853',bone='#fff0bd',wood='#ae5731';
+ function dot(a,b,c,r=1){
+  g.fillStyle=c;g.fillRect(x+Math.round(a*Math.cos(angle)-b*Math.sin(angle))-r,y+Math.round(a*Math.sin(angle)+b*Math.cos(angle))-r,r*2+1,r*2+1)
+ }
+ function line(x1,y1,x2,y2,c,r){
+  const n=Math.max(1,Math.abs(x2-x1),Math.abs(y2-y1));
+  for(let i=0;i<=n;i++)dot(x1+(x2-x1)*i/n,y1+(y2-y1)*i/n,c,r)
+ }
+ const stick=(x,y,a,b,c,r)=>{line(x,y,a,b,ink,r+1);line(x,y,a,b,c,r)};
+ stick(-3,0,id===2?7:16,0,wood,1);
+ if(id===0){
+  stick(4,0,17,0,gold,2);line(4,-1,18,-1,bone,0);dot(19,0,bone,0);
+  stick(3,-4,3,4,wood,1);dot(3,0,gold)
+ }else if(id===1){
+  stick(15,-6,15,6,'#77829c',3);line(13,-6,13,6,'#c4dae1',1);line(12,-2,18,-2,gold,0)
+ }else if(id===2){
+  for(const d of [-1,1]){stick(6,0,12,6*d,gold,1);line(12,6*d,16,0,ink,0)}
+  dot(16,0,ink,2);dot(16,0,'#879abb')
+ }else{
+  dot(15,0,ink,5);dot(15,0,gold,4);dot(15,0,'#9260d3',3);dot(16,-1,'#f5d6ff')
+ }
+}
+function drawFoe(g,id,x,y,hit,blink){
+ const ink='#462538',base=['#6abc76','#e76642','#8c77cf','#ac6135'][id],light=['#b6ea82','#ffae4e','#c7acff','#e39443'][id];
+ const r=(a,b,w,h,c)=>{g.fillStyle=c;g.fillRect(x+a*2,y+b*2,w*2,h*2)};
+ function oval(a,b,w,h,c){
+  for(let i=-h;i<=h;i++){const d=Math.round(w*Math.sqrt(1-(i/(h+.25))**2));r(a-d,b+i,d*2+1,1,c)}
+ }
+ const shell=(a,b,w,h,c)=>{oval(a,b,w+1,h+1,ink);oval(a,b,w,h,c)};
+ for(const dx of [-5,4])shell(dx,-1,2,1,'#ffc36d');
+ if(id===3)for(let n=-3;n<=3;n++){
+  const a=n*3,b=-16+Math.abs(n)*2;
+  r(a,b,1,6,ink);r(a-1,b+2,3,5,ink);r(a,b+2,1,4,light)
+ }
+ if(id===2)for(const n of [-1,1]){
+  for(let i=0;i<7;i++){r(n*6-2,-13-i,5-(i>>1),1,ink);if(i<6)r(n*6-1,-13-i,3-(i>>1),1,'#ffce72')}
+ }
+ shell(0,-7,9,7,hit?'#fff5ce':base);oval(-2,-6,6,5,id===1||id===3?'#ffe2a7':light);
+ if(id===1){
+  shell(0,-13,10,5,base);r(-10,-13,21,3,base);r(-7,-15,3,2,'#fff1b9');r(1,-17,4,3,'#fff1b9');r(6,-13,2,2,'#fff1b9')
+ }
+ if(!id){r(-1,-17,2,4,ink);shell(3,-18,3,1,'#70a346');r(-6,-11,3,1,'#fcffc1')}
+ for(const dx of [-6,1]){
+  r(dx,-7,2,blink?1:3,ink);if(!blink)r(dx,-7,1,1,'#fff');
+  r(dx+(dx<0?-2:2),-4,2,1,'#ea8063')
+ }
+ r(-3,-4,2,1,ink)
+}
+function drawBattle(now){
+ const c=$('arena'),t=s.trip,b=t?.battle;if(!c||!b||!art.desk)return;
+ const g=c.getContext('2d'),p=s.people[t.i],e=foes[b.id],weapon=p.weapon;
+ g.imageSmoothingEnabled=false;
+ for(const icon of document.querySelectorAll('.weaponIcon:not([data-painted])')){
+  weaponArt(icon.getContext('2d'),Number(icon.dataset.weapon),10,22,-.79);icon.dataset.painted='1'
+ }
+ const r=(x,y,w,h,color)=>{g.fillStyle=color;g.fillRect(Math.round(x),Math.round(y),w,h)};
+ const ms=b.phase==='fight'?Math.min(b.end,b.time+Math.max(0,now-lastTime)):b.time;
+ const events=b.events||[],prev=events.filter(k=>k.at<=ms).at(-1);
+ const hp=prev?.hp??combatStats(p).hp,enemy=prev?.enemy??e.hp;
+ for(const [key,v] of [['ally',hp],['foe',enemy]]){
+  const bar=$(key+'Life');bar.value=v;
+  const label=v+' / '+bar.max;if($(key+'HP').textContent!==label)$(key+'HP').textContent=label
+ }
+ const picture=(id,x,y,w,h)=>g.drawImage(art[id],x,y,w,h);
+ r(0,0,320,80,b.id===2?'#b3abd7':'#a3dce5');
+ for(const x of [30,126,220]){r(x,13,42,5,'#f1f3d8');r(x+9,9,22,4,'#f1f3d8')}
+ for(let x=0;x<320;x+=4){
+  const h=Math.round(8*Math.sin(x/25)+26);
+  r(x,h,4,40,'#75aea2');r(x,36+Math.sin(x/17)*6,4,28,'#7fb874')
+ }
+ r(0,48,320,32,'#b4ce66');
+ for(const x of [-23,18,240,276])picture('World/tree',x,-9+(x%3),70,70);
+ for(const x of [-5,36,87,179,232,285])picture('World/bush',x,37,38,22);
+ for(let x=0;x<320;x+=32)picture('World/path',x,53,32,32);
+ const action=hero=>events.find(k=>k.hero===hero&&k.at-ms<=470&&k.at-ms>=-270);
+ const a=action(true),d=action(false),age=ms-(prev?.at??-999);
+ const lunge=k=>k?Math.max(0,1-Math.abs(ms-k.at)/(ms<k.at?410:260)):0;
+ const recoil=age<160&&prev.damage?Math.round(5*(1-age/160)):0;
+ const melee=weapon<2,enemyX=230-Math.round(54*lunge(d))+(prev?.hero?recoil:0);
+ const heroX=90+Math.round((melee?88:12)*lunge(a))-(prev?.hero?0:recoil);
+ const bounce=Math.round(2*Math.sin(now/210));
+ r(heroX-19,68,39,3,'#ad8756');r(enemyX-19,68,38,3,'#ad8756');
+ const frame=Math.floor(now/(a?85:155))%6;
+ if(hp){
+  g.drawImage(art['Cast/'+animal(p)+'-walk'],frame*96,0,96,96,heroX-38,-1,76,76);
+  const swing=melee&&a?Math.min(1,Math.max(0,(ms-a.at+180)/165)):0;
+  weaponArt(g,weapon,heroX+15,54+bounce,melee?-1.08+1.36*swing:-.62)
+ }else g.drawImage(art['Cast/'+animal(p)+'-sleep'],0,0,96,96,heroX-38,-1,76,76);
+ if(enemy)drawFoe(g,b.id,enemyX,67+bounce-Math.round(8*lunge(d)),prev?.hero&&age<130,now%2500<130);
+ if(a&&!melee&&a.at>ms){
+  const u=1-(a.at-ms)/470;
+  for(let i=0;i<4;i++){
+   const v=Math.max(0,u-i*.035);
+   r(heroX+27+(enemyX-heroX-32)*v,44-Math.sin(v*3.14)*12,6-i,6-i,weapon===3?['#7536af','#deaaff','#fffcac','#fff'][i]:'#645067')
+  }
+ }
+ if(prev&&age<600){
+  const x=prev.hero?enemyX:heroX;
+  if(age<230)for(let i=0;i<8;i++){const dist=8+age/10;r(x+Math.cos(i*.785)*dist,48+Math.sin(i*.785)*dist,3,3,'#fffa9d')}
+  g.font='bold 13px monospace';g.textAlign='center';g.lineWidth=3;g.strokeStyle='#49293a';g.fillStyle=prev.burst?'#ffdc48':'#fff';
+  const txt=prev.damage?'-'+prev.damage:'MISS',y=26-Math.round(age/45);
+  g.strokeText(txt,x,y);g.fillText(txt,x,y)
+ }
+ if(b.phase==='fight'&&prev){
+  const line=(prev.hero?p.name:e.name)+(prev.burst?'打出双倍伤害！':prev.damage?'命中，造成 '+prev.damage+' 点伤害。':'扑了个空。');
+  if($('fightText').textContent!==line)$('fightText').textContent=line
+ }
+}
+
 // Reserve two distinct villagers now, so reloading never changes who joins next.
 function newVillage(){
  const s=fresh();
@@ -215,7 +451,7 @@ function newVillage(){
  s.nextResidents=s.people.splice(1);
  s.levels=[1,0,0];s.stage=0;s.food=s.wood=s.gold=0;s.market=newMarket();s.orchardStart=true;
  s.history=[s.people[0].name+' 掀开门板，墙上还挂着一把锄头。先去农田看看吧。'];
- prepare(s);s.credit[0]=unitMs-5000*rules.jobs[0].amount;return s
+ prepareParty(s);prepare(s);s.credit[0]=unitMs-5000*rules.jobs[0].amount*workFactor(s.people[0],0);return s
 }
 
 function migrateVillage(s){
@@ -241,7 +477,7 @@ function migrateVillage(s){
   if(s.trip?.node==='road'&&s.trip.step===5)s.trip.last=options({...s.trip,step:4},s.count)[s.trip.path[4]][1];
   for(const k of ['post','firstRation','rations','won','final','guest'])delete s[k]
  }
- return s
+ return prepareParty(s)
 }
 
 function newMarket(){return {item:-1,reserve:[1,1],sold:0}}
@@ -266,13 +502,13 @@ function produce(s,ms){
    dt=Math.min(dt,Math.ceil((needed*unitMs-s.credit[j])/rates[j]))
   }
   for(let k=0;k<2;k++){
-   const sum=s.credit[k]+rates[k]*dt,n=Math.floor(sum/unitMs);
+   const sum=Math.round((s.credit[k]+rates[k]*dt)*100)/100,n=Math.floor(sum/unitMs);
    s.credit[k]=sum%unitMs;s[keys[k]]+=n;gain[k]+=n
   }
   if(active){
    s.credit[2]+=speed*dt;
    if(s.credit[2]>=unitMs){
-    s.credit[2]-=unitMs;s[keys[j]]--;s.gold+=prices[j];gain[2]+=prices[j];m.sold++
+    s.credit[2]-=unitMs;s[keys[j]]--;const earned=prices[j]+saleBonus(s);s.gold+=earned;gain[2]+=earned;m.sold++
    }
   }
   ms-=dt
@@ -321,23 +557,24 @@ function villageStep(s){
  const work=workSite(s);
  if(work)return {label:'拖动'+s.people[work.worker].name+'到'+(work.job===0?'农田升级':siteName(work.job)+'地块')+' · '+materialCost(work),cmd:'showSite'};
  const worker=s.people.find(p=>p.job<0);
- if(s.stage===0&&!worker)return {label:'收获第一个苹果 · '+Math.ceil((unitMs-s.credit[0])/rules.jobs[0].amount/1000)+' 秒',cmd:'harvesting'};
+ if(s.stage===0&&!worker)return {label:'收获第一个苹果 · '+Math.ceil((unitMs-s.credit[0])/income(s)[0]/1000)+' 秒',cmd:'harvesting'};
  return {label:s.stage===0?'拖动'+worker.name+'去农田':'给'+(worker?.name||'伙伴')+'安排工作',cmd:'guide'}
 }
-function startTrail(s){
+function startTrail(s,i=0){
  const k=trailIndex(s);
- if(s.build||s.trip||k<0||s.food<1||!s.nextResidents?.length)return;
- s.food--;s.trip={node:'near',i:0,step:0,path:[],loot:[0,0,0],last:'',trail:k};
- note(s,s.people[0].name+' 出发去'+trails[k].place+' · 苹果 −1')
+ if(s.build||s.trip||k<0||!s.people[i]||s.food<tripCost(s.people[i])||!s.nextResidents?.length)return;
+ const cost=tripCost(s.people[i]);s.food-=cost;s.trip={node:'near',i,step:0,path:[],loot:[0,0,0],last:'',trail:k};
+ encounter(s);note(s,s.people[i].name+' 出发去'+trails[k].place+' · 苹果 −'+cost)
 }
 function finishTrailStep(s,n){
  const t=s.trip;
- if(t?.node!=='near'||trailIndex(s)!==t.trail)return;
+ if(t?.node!=='near'||t.battle||trailIndex(s)!==t.trail)return;
  const e=trails[t.trail];
  if(!t.step){if(!e.choices[n])return;t.path=[n];t.last=e.choices[n][1];t.step=1;return}
  if(n!==0)return;
  const p=s.nextResidents.shift();s.people.push(p);s.food+=e.reward;s.trip=null;
- const msg=e.role+p.name+' 随你回村 · 苹果 +'+e.reward;
+ t.loot.forEach((v,j)=>s[keys[j]]+=v);
+ const msg=e.role+p.name+' 随你回村 · 苹果 +'+e.reward+(describe(t.loot)?' · 战利品 '+describe(t.loot):'');
  note(s,msg);return msg
 }
 function advanceVillage(s){
@@ -376,15 +613,16 @@ function finishWork(s){
  if(b.fresh){
   s.people[b.worker].job=b.job;
   s.helped[b.job]=true;
+  if(b.job===1)s.credit[1]=unitMs-8000*income(s)[1];
  }
  if(b.main){s.stage++;advanceVillage(s)}
  note(s,b.fresh?siteName(b.job)+'开张了，'+s.people[b.worker].name+'留在这里干活。':siteName(b.job)+'升至 2 级，效率翻倍。')
 }
 
 function depart(a,i){
- if(a.build||a.trip||a.food<1||!a.people[i]||a.stage<6)return;
- a.food--;a.trip={i,node:'road',step:0,path:[],loot:[0,0,0],last:''};
- note(a,a.people[i].name+' 带上一个苹果，前往雾桥。')
+ if(a.build||a.trip||a.food<tripCost(a.people[i])||!a.people[i]||a.stage<6)return;
+ const cost=tripCost(a.people[i]);a.food-=cost;a.trip={i,node:'road',step:0,path:[],loot:[0,0,0],last:''};
+ encounter(a);note(a,a.people[i].name+' 前往雾桥 · 苹果 −'+cost)
 }
 function roadStop(t,later){
  return (later?route.returnStops:route.stops)[t.step]
@@ -404,7 +642,7 @@ function roadReply(t,later){
  return options(prev,later)[n][2]
 }
 function journey(a,n,roll=1+Math.floor(Math.random()*6)){
- const t=a.trip;if(!t||t.node==='near')return;
+ const t=a.trip;if(!t||t.battle||t.node==='near')return;
  const pair=options(t,a.count)[n];if(!pair)return;
  const p=a.people[t.i];let msg=pair[1],detail='';
  if(t.step===2){const j=n?1:t.path[0]?0:2;t.loot[j]++;detail=names[j]+' +1'}
@@ -423,21 +661,27 @@ function journey(a,n,roll=1+Math.floor(Math.random()*6)){
  if(a.count===1&&!a.people.some(r=>r.name==='铃铛')){
   a.people.push({name:'铃铛',kind:'白兔',talent:'识途',trait:'热心',power:2,wit:5,charm:3,job:-1})
  }
- a.receipt={loot:t.loot,by:p.name,first:a.count===1};
+ if(t.rescue&&!a.savedCat){
+  a.savedCat=true;
+  a.people.push({name:'栗酥',kind:'橘猫',talent:'健步',trait:'热心',power:5,wit:3,charm:2,job:-1});
+  note(a,'栗酥背着一小袋栗子，跟大家回了村。')
+ }
+ prepareParty(a);
+ a.receipt={loot:t.loot,by:p.name,first:a.count===1,rescue:!!t.rescue};
  note(a,p.name+(a.count===1?'和铃铛一起回到了村里。':'带回了一枚雾桥邮戳。')+describe(t.loot))
 }
 
 function travel(){
  const t=s.trip;
  if(!t){
- if(s.stage<6){
-  const q=villageStep(s);
-  return hero('food',q.label,q.cmd==='shortTrip'?'带上一个苹果，沿村外的小路去看看。':'先回村庄完成眼前的事。')+foot('苹果 × '+s.food,q.cmd==='shortTrip'?btn('出发','shortTrip','go'):btn('回到村庄','base','go'))
+  const near=s.stage<6,q=villageStep(s);
+  if(s.build||near&&q.cmd!=='shortTrip')return hero(s.stage===2?'wood':s.stage>=4?'coin':'food',q.label,s.stage===2?'林场需要一位伙伴。木材备好后就能去渡口。':'先回村庄完成眼前的事。')+foot('苹果 × '+s.food,btn('回到村庄','base','go'));
+  const p=s.people[chosen],cost=tripCost(p),place=near?trails[trailIndex(s)].place:'雾桥';
+  return '<p class="hint">'+place+' · 选一名伙伴出发。遇到怪物可以挑选武器，战利品回村入库。</p>'+
+   s.people.map((r,i)=>'<div class="row">'+who(r)+'<small>'+jobName(r.job)+' · '+tripCost(r)+' 苹果</small>'+btn(chosen===i?'已选中':'选择','pick'+i,chosen===i?'on':'')+'</div>').join('')+
+   traitInfo(p)+foot('消耗 '+cost+' 苹果 · '+(p.job<0?'待命中':'出发后暂停本人的工作'),btn(s.food>=cost?'出发去'+place:'苹果不足',near?'shortTrip':'start','go',s.food<cost))
  }
- const p=s.people[chosen],j=p.job;
- return '<p class="hint">雾桥 · '+(s.count?'选一名居民去河心浅滩看看。':'选一名居民去找失踪的邮差。')+'途中可随时收起，回来接着选。</p>'+s.people.map((r,i)=>'<div class="row">'+who(r)+'<small>'+jobName(r.job)+' · '+r.talent+'</small>'+btn(chosen===i?'已选中':'选择','pick'+i,chosen===i?'on':'')+'</div>').join('')+
- foot('消耗 1 苹果　'+p.name+(j<0?' 正在待命':j===2?' 离开后暂停摆摊':' 离开后每分钟少 '+workerRate(s,j)+' '+names[j]),btn(s.food?'出发去雾桥':'先收获苹果','start','go',!s.food||!!s.build))
- }
+ if(t.battle)return battlePanel(t);
  if(t.node==='near')return nearbyStory(t);
  const later=s.count>0,e=roadStop(t,later),k=t.step,p=s.people[t.i];
  const task=(later?['挑一件工具','靠近浅滩','接学徒上岸','捞回邮戳盒','挑一张明信片','把纪念信封带回镇上']:
@@ -486,10 +730,10 @@ function marketPanel(){
 }
 function receipt(){
  if(!s.receipt||s.trip||tab>=0||view!=='town')return '';
- return '<div class="line"><strong>'+(s.receipt.first?'铃铛跟着伙伴回村了':s.receipt.by+'从雾桥回来了')+'</strong>'+btn('×','dismiss')+'</div><p>带回 '+describe(s.receipt.loot)+'</p>'
+ return '<div class="line"><strong>'+(s.receipt.rescue?'栗酥跟着伙伴回村了':s.receipt.first?'铃铛跟着伙伴回村了':s.receipt.by+'从雾桥回来了')+'</strong>'+btn('×','dismiss')+'</div><p>带回 '+describe(s.receipt.loot)+'</p>'
 }
 function actionLabel(){
- if(s.trip)return ['继续探险 →','tab1'];
+ if(s.trip)return [s.trip.battle?({ready:'选择武器',fight:'战斗中',result:'查看战果'})[s.trip.battle.phase]:'继续探险 →','tab1'];
  const step=villageStep(s);if(step)return [step.label,step.cmd];
  return [(s.count?'再访雾桥':'探索雾桥')+' · 消耗 1 苹果','tab1']
 }
@@ -626,18 +870,7 @@ function paintWork(b,t){
  }else if(b.job===3)sprite('Town/inn-open',x,115);
  else if(b.fresh)ctx.drawImage(villageSprites[b.job],x-40,38,80,80);
  else sprite('Town/'+['farm','lumber','shop'][b.job],x,118);
- if(mix<1)pose(b.worker,'carry',px,t,origin>to);
- else pose(b.worker,'idle',px,t,side===1);
  const burst=Math.max(0,1-Math.abs(q-.88)/.12);
- if(mix===1&&q<.92){
-  // Four hand-positioned hammer poses, head meets the frame at the low point.
-  const phase=Math.floor(elapsed/110)%5;
-  const [dx,dy]=[[2,-12],[6,-11],[10,-6],[12,0],[11,-3]][phase];
-  for(let n=0;n<8;n++)box(to-side*(12+dx*n/7),93+dy*n/7,3,3,ink);
-  const hx=to-side*(12+dx);
-  box(hx-4,89+dy,10,8,ink);box(hx-2,91+dy,6,4,'#b4bbc2');
-  if(phase===3)for(let j=0;j<3;j++)box(hx+(j-1)*6,81+(j===1?-4:0),3,4,sun)
- }
  function puff(cx,cy,r){
   for(const [dr,color,offset] of [[1,'#b78457',0],[0,'#eed2a4',0],[-2,'#fff2d1',-2]]){
    const a=Math.round(r)+dr;if(a<1)continue;
@@ -653,6 +886,18 @@ function paintWork(b,t){
   const size=(2+3*Math.sin(age*Math.PI)+10*burst)*Math.min(1,b.left/360);
   if(size>1)puff(x+dx+Math.sin(j+age*4)*5,cy,size)
  }
+ // Keep the builder and hammer in front of the dust, including the final burst.
+ if(mix<1)pose(b.worker,'carry',px,t,origin>to);
+ else pose(b.worker,'idle',px,t,side===1);
+ if(mix===1&&q<.92){
+  // Four hand-positioned hammer poses, head meets the frame at the low point.
+  const phase=Math.floor(elapsed/110)%5;
+  const [dx,dy]=[[2,-12],[6,-11],[10,-6],[12,0],[11,-3]][phase];
+  for(let n=0;n<8;n++)box(to-side*(12+dx*n/7),93+dy*n/7,3,3,ink);
+  const hx=to-side*(12+dx);
+  box(hx-4,89+dy,10,8,ink);box(hx-2,91+dy,6,4,'#b4bbc2');
+  if(phase===3)for(let j=0;j<3;j++)box(hx+(j-1)*6,81+(j===1?-4:0),3,4,sun)
+ }
  box(x-33,5,66,10,ink);box(x-31,7,62,6,'#815539');box(x-31,7,Math.floor(62*q),6,'#b5ca52');
 }
 
@@ -662,12 +907,13 @@ function paintPlot(site,t){
  const edge=hot?(valid?'#acff88':'#ff8561'):'#fff2a3',ink='#522d1d';
  ctx.save();
  const rect=(x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(x,y,w,h)};
+ const ground=fieldY,y=site.job===0?5:ground-54;
  if(site.job!==0){
-  rect(x-44,86,88,27,'#955537');rect(x-42,88,84,22,'#d49d58');
-  for(let k=-40;k<40;k+=10){rect(x+k,89,6,2,edge);rect(x+k,107,6,2,edge)}
-  for(const dx of [-42,36]){rect(x+dx,71,7,39,ink);rect(x+dx+2,73,3,33,'#f9bb70')}
+  rect(x-44,ground-22,88,22,'#955537');rect(x-42,ground-20,84,17,'#d49d58');
+  for(let k=-40;k<40;k+=10){rect(x+k,ground-19,6,2,edge);rect(x+k,ground-7,6,2,edge)}
+  for(const dx of [-42,36]){rect(x+dx,ground-34,7,34,ink);rect(x+dx+2,ground-32,3,28,'#f9bb70')}
+  for(const dx of [-23,17]){rect(x+dx,y+24,6,ground-y-32,ink);rect(x+dx+2,y+24,2,ground-y-34,'#da9559')}
  }
- const y=site.job===0?5:43;
  rect(x-34,y,68,26,ink);rect(x-32,y+2,64,22,edge);rect(x-30,y+4,60,18,'#24584c');
  ctx.textAlign='center';ctx.fillStyle='#fff7d1';ctx.font='bold 12px "Microsoft YaHei",sans-serif';
  ctx.fillText(site.job?siteName(site.job)+'地块':'升级农田',x,y+17);
@@ -692,9 +938,9 @@ function sync(){
  const now=Math.floor(performance.now()),ms=now-lastTime;
  // Ignore duplicate or backward clock samples without crediting elapsed time twice.
  if(ms<=0)return false;
- lastTime=now;const buildingNow=s.build,node=s.trip?.node,got=advance(s,ms);
+ lastTime=now;const buildingNow=s.build,node=s.trip?.node,sold=s.market.sold,got=advance(s,ms);
  got.forEach((n,j)=>reward(j,n));
- if(got[2])flash('集市售出 '+names[s.market.item]+' × '+got[2]/prices[s.market.item]+' · 金币 +'+got[2])
+ if(got[2])flash('集市售出 '+names[s.market.item]+' × '+(s.market.sold-sold)+' · 金币 +'+got[2])
  if(buildingNow&&!s.build){flash(s.history[0]);return true}
  return got.some(Boolean)||node!==s.trip?.node
 }
@@ -821,11 +1067,10 @@ function workPose(i,job,x,t){
  if(chop){
   const hit=phase-760;
   f=phase<350?0:phase<660?1:phase<760?0:phase<1110?2:0;
-  // The trunk sits at the blade's impact point. Only the crown shakes.
+  // A single rooted tree. Keep its feet at fieldY even on impact.
   const shake=hit>=0&&hit<210?[2,-2,1][Math.floor(hit/70)]:0;
-  rect(40,-48,14,48,ink);rect(42,-46,10,44,oak);rect(42,-44,3,39,'#da9559');
-  rect(39,-29,8,4,cream);rect(40,-26,5,2,ink);
-  ctx.drawImage(art['World/tree'],0,0,84,60,17+shake,-81,60,43);
+  rect(29,-3,38,4,'#996338');
+  ctx.drawImage(art['World/tree'],6+shake,-84);
   // Clip out the old hoe tip, keeping both paws and the moving shaft.
   const [ax,ay]=[[33,-36],[18,-60],[38,-28]][f];
   ctx.save();ctx.beginPath();ctx.rect(-48,-88,96,96);ctx.rect(ax-5,ay-6,18,21);ctx.clip('evenodd');
@@ -838,9 +1083,8 @@ function workPose(i,job,x,t){
    if(u>-3&&u<8)rect(u,1-half,1,half*2-1,u>=6?'#fff6db':u>1?'#c4d6db':'#81909d')
   }
   ctx.restore();
-  if(hit>=0&&hit<390)for(let n=0;n<4;n++){
-   const u=hit/390,a=40-Math.round((10+n*5)*u),b=-29+Math.round(32*u*u-(n%2?49:25)*u)-n*2;
-   rect(a,b,5,3,oak);rect(a,b,4,2,cream)
+  if(hit>=0&&hit<150){
+   rect(37,-35,2,4,'#fff6db');rect(32,-31,3,2,gold);rect(40,-25,2,2,gold)
   }
  }else{
   const raised=phase>=500&&phase<1850;
@@ -866,6 +1110,7 @@ function workPose(i,job,x,t){
  ctx.restore();hits.push([x,i,chop?'chop':'sell',f,fieldY])
 }
 function paint(t){
+ drawBattle(t);
  const away=view==='forest'&&s.trip,bridge=away?485:townBridge;
  walkStrip(t);hits=[];ctx.clearRect(0,0,836,128);ctx.imageSmoothingEnabled=false;
  for(let x of away?[12,83,190,555,610,803]:[12,248,680,824])sprite('World/tree',x,112);
@@ -910,14 +1155,14 @@ function paint(t){
 const icons=['food','wood','coin'],label=['居民','探险','集市','日志'],navIcon=['home','map','coin','letter'];
 function img(id){return '<img alt="" src="'+images[id.includes('/')?id:'Icons/'+id]+'">'}
 function btn(text,cmd,style='',off=false){return '<button class="'+style+'" data-c="'+cmd+'" '+(off?'disabled':'')+'>'+text+'</button>'}
-function who(p){return '<div class="portrait">'+img('Cast/'+animal(p)+'-walk')+'</div><div class="person"><b>'+p.name+'</b> · '+p.kind+'<small>力 '+p.power+'　敏 '+p.wit+'　亲 '+p.charm+'</small></div>'}
+function who(p){return '<div class="portrait">'+img('Cast/'+animal(p)+'-walk')+'</div><div class="person"><b>'+p.name+'</b> · '+p.kind+'<small>'+p.traits.join(' · ')+'</small><small>力 '+p.power+'　敏 '+p.wit+'　亲 '+p.charm+'</small></div>'}
 function hero(id,title,body){return '<section class="hero">'+img(id)+'<div><h2>'+title+'</h2><p>'+body+'</p></div></section>'}
 function foot(a,b){return '<div class="foot"><span>'+a+'</span>'+b+'</div>'}
 function production(){
  const rates=income(s);
  return '<div class="meters">'+rules.jobs.map((j,i)=>{
  if(i===2)return '<div class="meter"><b>集市 Lv.'+s.levels[2]+'</b><p id="tradeState">'+marketStatus()+'</p>'+btn('管理交易','tab2')+'</div>';
- const rate=rates[i]*60000/unitMs;
+ const rate=Number((rates[i]*60000/unitMs).toFixed(2));
  return '<div class="meter"><div class="line"><b>'+img(icons[i])+jobs[i]+' Lv.'+s.levels[i]+'</b><small>+'+rate+'/分</small></div><progress id="bar'+i+'" max="'+unitMs+'" value="'+s.credit[i]+'"></progress><div id="eta'+i+'" class="hint"></div>'+
  (upgradeCost(s,i)?btn('升级 · '+upgradeCost(s,i),'improve'+i,'go'):'')+'</div>'
  }).join('')+'</div>'
@@ -928,6 +1173,7 @@ function residents(){
 }
 function duration(seconds){return Math.floor(seconds/60)+'分'+String(seconds%60).padStart(2,'0')+'秒'}
 function clock(){
+ if(tab===1&&s.trip?.battle&&$('panel').dataset.scene!=='trip-'+s.trip.step+'-'+s.trip.battle.phase){render();return}
  if($('clock'))$('clock').textContent=s.trip?'探险中':'家园';
  if($('tradeState'))$('tradeState').textContent=marketStatus();
  if($('tradeBar'))$('tradeBar').value=s.credit[2];
@@ -954,7 +1200,7 @@ function render(){
  $('return').innerHTML=receipt();$('return').hidden=!$('return').innerHTML;
  $('dock').innerHTML=[['home',manage()?'居民分工':'基地','home'],['map','探险','forest'],['letter','来信与日志','tab3']].map(([id,text,c])=>'<button data-c="'+c+'" title="'+text+'" aria-label="'+text+'" class="'+((id==='map'&&forest||id==='home'&&!forest)?'on':'')+'">'+img(id)+'</button>').join('');
  $('panel').hidden=tab<0;
- const sceneId=s.trip&&tab===1?'trip-'+s.trip.step:'tab-'+tab;
+ const sceneId=s.trip&&tab===1?'trip-'+s.trip.step+'-'+(s.trip.battle?.phase||'story'):'tab-'+tab;
  if($('panel').dataset.scene!==sceneId){$('panel').scrollTop=0;$('panel').dataset.scene=sceneId}
  if(tab>=0)$('panel').innerHTML='<header><h1>Project Paw</h1><div class="group">'+keys.map((k,i)=>'<span class="chip" title="'+names[i]+'">'+img(icons[i])+s[k]+'</span>').join('')+'</div><small id="clock"></small><button id="close" data-c="hide" aria-label="收起">×</button></header><nav>'+label.map((l,i)=>(!i&&!manage()||i===2&&!s.levels[2])?'':btn(img(navIcon[i])+l+(i===1&&s.trip?.node?' •':''),'tab'+i,i===tab?'on':'')).join('')+'</nav>'+
  [residents,travel,marketPanel,()=>'<div class="log">'+s.history.map(h=>'<p>'+h+'</p>').join('')+'</div>'+foot(btn('重新开始','reset'),btn('回村庄','base','go')) ,buildingCard][tab]()+(tab===0&&saved?'':foot('<small id="save">'+(saved?'本机存档 · 关闭后暂停':'浏览器不允许存档，本次仅在内存中')+'</small>',btn('收起窗口','hide'))) ;
@@ -977,7 +1223,13 @@ document.addEventListener('click',e=>{
   flash(selected>=0?'已选中'+s.people[selected].name+' · 点建筑牌上岗':s.stage===2?'安排伙伴去林场收集木材':'安排伙伴去农田收苹果')
  }
  if(c==='harvesting')flash('苹果熟了就能带上它出门');
- if(c==='shortTrip'){startTrail(s);if(s.trip){view='forest';tab=1;lockedUntil=performance.now()+280;bubbles.length=0}}
+ if(c==='shortTrip'){startTrail(s,chosen);if(s.trip){view='forest';tab=1;lockedUntil=performance.now()+280;bubbles.length=0}}
+ const battle=s.trip?.battle;
+ if(battle&&tab===1){
+  if(/^gear[0-3]$/.test(c)&&battle.phase==='ready')s.people[s.trip.i].weapon=n;
+  if(c==='fight')fight(s);
+  if(c==='onward'){leaveBattle(s);lockedUntil=performance.now()+300}
+ }
  const wasBuilding=!!s.build;
  if(c==='showSite'){tab=-1;view='town';flash(villageStep(s).label)}
  if(c.startsWith('improve')){const msg=improveVillage(s,n);if(msg)flash(msg);if(s.build){tab=-1;view='town'}}
@@ -993,7 +1245,7 @@ document.addEventListener('click',e=>{
  if(c==='forest'){tab=1;if(s.trip)view='forest'}
 
  if(c==='start'&&!s.trip){s.receipt=null;depart(s,chosen);if(s.trip){bubbles.length=0;view='forest';tab=1;lockedUntil=performance.now()+280}}
- if(c.startsWith('act')&&s.trip){
+ if(c.startsWith('act')&&s.trip&&!s.trip.battle){
  if(performance.now()<lockedUntil)return;lockedUntil=performance.now()+300;
  const joined=s.trip.node==='near'?finishTrailStep(s,n):journey(s,n);if(!s.trip){view='town';tab=-1;feedback='';bubbles.length=0;if(joined)flash(joined)}}
  if(!wasBuilding&&s.build){
@@ -1038,7 +1290,7 @@ function assign(i,j){
  p.job=j;
  if(j===2)flash(p.name+' 到集市摆摊 · '+marketStatus());
  else if(s.stage===0)flash('第一颗苹果快熟了');
- else flash(p.name+' → '+jobs[j]+'　'+names[j]+' +'+income(s)[j]*60000/unitMs+'/分')
+ else flash(p.name+' → '+jobs[j]+'　'+names[j]+' +'+Number((income(s)[j]*60000/unitMs).toFixed(2))+'/分')
 }
 function badges(){
  $('posts').innerHTML=tab>=0||view!=='town'?'':jobs.map((name,j)=>!s.levels[j]?'':'<button data-c="post'+j+'" style="left:'+centers[j]/8.36+'%">'+img(icons[j])+name+' '+s[keys[j]]+(s.stage>=6&&s.levels[j]===1?' ↑':'')+'<small id="rate'+j+'"></small><progress id="meter'+j+'" max="'+unitMs+'"></progress></button>').join('');
@@ -1116,14 +1368,14 @@ document.onkeydown=e=>{if(e.key==='Escape'){cancel();tab=-1;render()}};
 Promise.all(Object.entries(images).map(async([id,src])=>{let im=new Image();im.src=src;await im.decode();art[id]=im})).then(()=>{
  const d=$('desk').getContext('2d');d.drawImage(art.desk,0,0,1672,410,0,0,1672,410);d.drawImage(art.desk,0,410,1672,250,0,410,1672,475);d.drawImage(art.desk,0,870,1672,71,0,885,1672,56);
  lastTime=Math.floor(performance.now());render();let last=0;function frame(t){if(t-last>=40){paint(t);last=t}requestAnimationFrame(frame)}requestAnimationFrame(frame);
- setInterval(()=>{if(sync()&&!(s.trip&&tab===1))render();else clock();if(lastTime-lastSave>=1000){save();lastSave=lastTime}},100);
+ setInterval(()=>{const phase=s.trip?.battle?.phase,changed=sync();if(phase!==s.trip?.battle?.phase||changed&&!(s.trip&&tab===1))render();else clock();if(lastTime-lastSave>=1000){save();lastSave=lastTime}},100);
  window.addEventListener('pagehide',()=>{sync();save()});
  document.addEventListener('visibilitychange',()=>{sync();save();if(!document.hidden)render()});
 });
 
 function buildingCard(){
  const j=building,cost=upgradeCost(s,j),rate=workerRate(s,j);
- return hero('Town/'+['farm','lumber','shop'][j],jobs[j]+' · '+s.levels[j]+' 级','每位伙伴每分钟产出 '+rate+' '+names[j]+'。'+(cost?'升级后每分钟产出 '+rate*2+' '+names[j]+'。':'已升至最高级。'))+
+ return hero('Town/'+['farm','lumber','shop'][j],jobs[j]+' · '+s.levels[j]+' 级','每人每分钟基础产出 '+rate+' '+names[j]+'。'+(cost?'升级后基础产出 '+rate*2+' '+names[j]+'。':'已升至最高级。'))+
  foot('现有 '+atJob(j).length+' 位伙伴上岗',cost?btn('升级 · '+cost,'improve'+j,'go'):btn('回到村庄','base','go'))
 }
 
