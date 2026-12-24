@@ -151,7 +151,7 @@ function start(s,i){
 function income(s){
  const rates=[0,0,0];
  s.people.forEach(({job},i)=>{
-  if(s.trip?.i!==i&&rules.jobs[job])rates[job]+=rules.jobs[job].amount*(s.levels?.[job]??1)
+  if(s.build?.worker!==i&&s.build?.job!==job&&s.trip?.i!==i&&rules.jobs[job])rates[job]+=rules.jobs[job].amount*(s.levels?.[job]??1)
  });
  return rates
 }
@@ -167,6 +167,10 @@ function prepare(s){
 }
 function advance(s,ms){
  if(!Number.isSafeInteger(ms)||ms<0)throw Error('Invalid duration');
+ if(s.build&&ms>s.build.left){
+  const slice=s.build.left,first=advance(s,slice),rest=advance(s,ms-slice);
+  return first.map((v,i)=>v+rest[i])
+ }
  prepare(s);s.elapsed+=ms;
  const gained=income(s).map((rate,j)=>{
   const sum=s.credit[j]+rate*ms,units=Math.floor(sum/unitMs);
@@ -177,6 +181,7 @@ function advance(s,ms){
   s.trip.remaining=Math.max(0,s.trip.remaining-ms);
   if(!s.trip.remaining){s.trip.node=rules.trip.startNode;note(s,'雾桥到了。远处传来一阵响动。')}
  }
+ if(s.build&&(s.build.left-=ms)<=0)finishWork(s);
  return gained
 }
 function assist(s,j){
@@ -245,18 +250,22 @@ const trails=[
  {title:'渡口的招牌',place:'白石渡口',task:'找回摊位',reward:4,role:'果商',intro:'渡口边，一只橘猫扛着块招牌，面前是一排一模一样的蓝篷车。',line:'今早出门摆摊，我那辆车上还趴着一只海鸥。现在每辆都有了。',choices:[['看看车辙','一路滚落的苹果把你们带到了最后一辆车旁。'],['喊一声开饭了','海鸥一齐飞了起来。只有一只没动，原来是画在车顶上的。']],offer:'我想换个地方摆摊。听说你们村有片空地，离海鸥远吗？'}
 ];
 function villageStep(s){
+ if(s.build){
+  const b=s.build;
+  return {label:s.people[b.worker].name+'正在'+(b.fresh?'搭建':'升级')+siteName(b.job)+' · '+Math.ceil(b.left/1000)+' 秒',cmd:'working'}
+ }
  if(s.stage>=6)return null;
  const k=trailIndex(s);
  if(k>=0)return s.food>0?{label:trails[k].title+' · 消耗 1 苹果',cmd:'shortTrip'}:{label:'去农田收苹果 · 0/1',cmd:'guide'};
  const work=villageWork[s.stage];
- if(work)return {label:work.label+' · '+materialCost(work),cmd:'grow'};
+ if(work)return {label:(work.job===0?'请木匠升级农田':work.job===1?'请木匠搭建林场':'请果商搭起摊位')+' · '+materialCost(work),cmd:'grow'};
  const worker=s.people.find(p=>p.job<0);
  if(s.stage===0&&!worker)return {label:'收获第一个苹果 · '+Math.ceil((unitMs-s.credit[0])/rules.jobs[0].amount/1000)+' 秒',cmd:'harvesting'};
  return {label:s.stage===0?'拖动'+worker.name+'去农田':'给'+(worker?.name||'伙伴')+'安排工作',cmd:'guide'}
 }
 function startTrail(s){
  const k=trailIndex(s);
- if(s.trip||k<0||s.food<1||!s.nextResidents?.length)return;
+ if(s.build||s.trip||k<0||s.food<1||!s.nextResidents?.length)return;
  s.food--;s.trip={node:'near',i:0,step:0,path:[],loot:[0,0,0],last:'',trail:k};
  note(s,s.people[0].name+' 出发去'+trails[k].place+' · 苹果 −1')
 }
@@ -271,10 +280,10 @@ function finishTrailStep(s,n){
  note(s,msg);return msg
 }
 function advanceVillage(s){
- if(s.trip||![0,2,4].includes(s.stage)||!s.people.every(p=>p.job>=0&&s.levels[p.job]))return false;
+ if(s.build||s.trip||![0,2,4].includes(s.stage)||!s.people.every(p=>p.job>=0&&s.levels[p.job]))return false;
  if(s.stage===0&&!s.food)return false;
  if(s.stage<4){
-  s.stage++;note(s,s.stage===1?'苹果熟了。林子里好像有人在喊。':'渡口来了一位果商。')
+  s.stage++;note(s,s.stage===1?'苹果熟了。林子里好像有人在喊。':'渡口那边传来了叫卖声。')
  }else if(s.levels[0]>=2){
   s.stage=6;return grantRation(s)
  }else{
@@ -283,38 +292,58 @@ function advanceVillage(s){
  return false
 }
 
-function applyVillageWork(s,work){
- const {job,item,cost}=work,key=keys[item];
- if(s[key]<cost)return '还差 '+(cost-s[key])+' '+names[item];
- s[key]-=cost;s.levels[job]++;
- const message=jobs[job]+(s.levels[job]===1?'建好了':'升至 2 级 · 产量翻倍');
- note(s,message+' · 消耗 '+materialCost(work));return message
+const siteName=j=>j===3?'驿站':jobs[j];
+function beginWork(s,job,main){
+ if(s.build||s.trip||s.post?.ms)return '请先等手头的事忙完';
+ const fresh=!s.levels[job],worker=fresh?job:1;
+ if(!s.people[worker])return '';
+ if(job===3){
+  if(!routeReady(s))return '';
+  s.wood-=route.upgrade.wood;s.gold-=route.upgrade.gold
+ }else{
+  const work=main?villageWork[s.stage]:villageRepairs[job],key=keys[work.item];
+  if(s[key]<work.cost)return '还差 '+(work.cost-s[key])+' '+names[work.item];
+  s[key]-=work.cost
+ }
+ const total=fresh?6000:4000;
+ s.build={job,worker,total,left:total,fresh,main};
+ const msg=s.people[worker].name+'开始'+(fresh?'搭建':'升级')+siteName(job);
+ note(s,msg);return msg
 }
 function growVillage(s){
  const work=villageWork[s.stage];
- if(!work||s.trip||trailIndex(s)>=0)return '';
- const old=s.levels[work.job],msg=applyVillageWork(s,work);
- if(old===s.levels[work.job])return msg;
- s.stage++;
- if(s.stage===6){
-  grantRation(s);return msg+' · 干粮 +1'
- }
- // A newcomer may already have joined another resident at the same job.
- advanceVillage(s);return msg
+ if(!work||trailIndex(s)>=0)return '';
+ return beginWork(s,work.job,true)
 }
 function improveVillage(s,j){
  if(s.stage<6||!upgradeCost(s,j))return '';
- return applyVillageWork(s,villageRepairs[j])
+ return beginWork(s,j,false)
+}
+function finishWork(s){
+ const b=s.build;if(!b||b.left>0)return;
+ delete s.build;
+ if(b.job===3){completeRoute(s);return}
+ s.levels[b.job]++;
+ if(b.fresh){
+  s.people[b.worker].job=b.job;
+  s.helped[b.job]=true;
+ }
+ if(b.main){
+  s.stage++;
+  if(s.stage===6)grantRation(s);
+  else advanceVillage(s)
+ }
+ note(s,b.fresh?siteName(b.job)+'开张了，'+s.people[b.worker].name+'留在这里干活。':siteName(b.job)+'升至 2 级，产量翻倍。')
 }
 
 // Supply and adventure state for the five-minute vertical slice.
 function grantRation(a){
  if(a.stage!=null&&a.stage<6)return advanceVillage(a);
  if(a.firstRation||!a.people.every(p=>p.job>=0))return false;
- a.firstRation=true;a.rations=1;note(a,'全员上岗，获得旅行干粮 +1。');return true
+ a.firstRation=true;a.rations=1;note(a,'把新收的苹果装进了行囊，备好了一份干粮。');return true
 }
 function depart(a,i){
- if(a.trip||!a.rations||!a.people[i]||a.stage<6||a.post?.ms)return;
+ if(a.build||a.trip||!a.rations||!a.people[i]||a.stage<6||a.post?.ms)return;
  a.rations--;a.trip={i,node:'road',step:0,path:[],loot:[0,0,0],last:''};
  note(a,a.people[i].name+' 带上 1 份旅行干粮，前往雾桥。')
 }
@@ -354,7 +383,7 @@ function journey(a,n,roll=1+Math.floor(Math.random()*6)){
 function canPost(a){return a.post&&a.people.some((p,i)=>p.job===3&&i!==a.trip?.i)}
 function parcelSeconds(a){return !a.post?.done?route.firstSeconds:a.levels?.[3]===2?15:route.seconds}
 function sendParcel(a){
- if(!canPost(a)||a.post.ms||a.trip)return false;
+ if(a.build||!canPost(a)||a.post.ms||a.trip)return false;
  const c=route.contracts[a.post.contract];if(a[c.key]<c.cost)return false;
  a[c.key]-=c.cost;a.post.ms=1000*parcelSeconds(a);a.receipt=null;
  note(a,c.name+' 已寄出，'+names[keys.indexOf(c.key)]+' −'+c.cost);return true
@@ -365,10 +394,13 @@ function runPost(a,ms){
  const c=route.contracts[a.post.contract];a.gold+=c.coins;a.post.done++;
  note(a,c.partner+' 已签收，金币 +'+c.coins);return c.coins
 }
-function routeReady(a){const u=route.upgrade;return !a.won&&a.post?.done>=u.orders&&a.wood>=u.wood&&a.gold>=u.gold}
+function routeReady(a){const u=route.upgrade;return !a.build&&!a.trip&&!a.post?.ms&&!a.won&&a.post?.done>=u.orders&&a.wood>=u.wood&&a.gold>=u.gold}
 function upgrade(a){
  if(!routeReady(a))return;
- a.gold-=route.upgrade.gold;a.wood-=route.upgrade.wood;a.won=true;a.rations++;
+ return beginWork(a,3,false)
+}
+function completeRoute(a){
+ a.won=true;a.rations++;
  if(a.levels)a.levels[3]=2;
  a.final={seconds:Math.floor(a.elapsed/1000),orders:a.post.done};note(a,'雾桥邮路正式通车，获得旅行干粮 +1。')
 }
@@ -378,7 +410,7 @@ function travel(){
  if(!t){
  if(s.stage<6){
   const q=villageStep(s);
-  return hero('food',q.label,missionReward())+foot('苹果 × '+s.food,q.cmd==='shortTrip'?btn('出发','shortTrip','go'):btn('回到村庄','base','go'))
+  return hero('food',q.label,q.cmd==='shortTrip'?'带上一个苹果，沿村外的小路去看看。':'先回村庄完成眼前的事。')+foot('苹果 × '+s.food,q.cmd==='shortTrip'?btn('出发','shortTrip','go'):btn('回到村庄','base','go'))
  }
  const p=s.people[chosen],j=p.job;
  if(!s.rations)return hero('pack',s.firstRation?'旅行干粮已用完':'备好旅行干粮',s.firstRation?(s.won?'本次试玩的两份干粮都用完了。小镇可以继续经营。':'完成两单并开通邮路，获得下一份旅行干粮。'):'先给三位伙伴都安排好工作。')+foot('',btn(s.firstRation?'查看驿站':'回到村庄',s.firstRation?'tab2':'base','go'));
@@ -419,7 +451,7 @@ function travel(){
  '<div class="storyTalk"><canvas class="speakerFace" width="96" height="96" data-face="'+face+'"></canvas><div class="speech"><b>'+speaker+'</b><p>'+line+'</p></div></div>'+
  (k===4?'<div class="storyTip">'+(later?'确认后将替换现有订单。':'扩建驿站还需预留木材。')+'</div>':'')+
  '<div class="choices">'+actions+'</div>'+
- '<div class="storyBag">'+missionReward()+'　·　随身物品 · '+(k?(t.path[0]?'铜铃':'长绳'):'空')+(describe(t.loot)?'　'+describe(t.loot):'')+'</div></article>'
+ '<div class="storyBag">随身物品 · '+(k?(t.path[0]?'铜铃':'长绳'):'空')+(describe(t.loot)?'　'+describe(t.loot):'')+'</div></article>'
 }
 function orderButton(){
  const a=s.post,c=route.contracts[a.contract];
@@ -436,7 +468,7 @@ function inn(){
  foot(canPost(s)?'驿站有人值班':'驿站缺人，寄送暂停',orderButton())+
  (s.won?'<p class="hint">试玩完成 · '+duration(s.final.seconds)+' 开通邮路，获得 1 份旅行干粮。可继续经营。</p>'+foot(btn('回小镇','base'),btn('查看探险','tab1','go')):
  '<h3>升级驿站 · 开通邮路后寄送 25 秒 → 15 秒</h3>'+[[a.done,u.orders,'送达订单'],[s.wood,u.wood,'木材'],[s.gold,u.gold,'金币']].map(([v,n,k],i)=>'<div class="row"><b>'+k+'</b><span>'+v+' / '+n+'</span>'+(v>=n?'<span class="tag">已备齐</span>':i?btn(['','去林场','去集市'][i],'focus'+i):'<small>还差 '+(n-v)+' 单</small>')+'</div>').join('')+
- foot('花费 '+u.wood+' 木材和 '+u.gold+' 金币，奖励旅行干粮 ×1',btn('开通邮路','repair','go',!routeReady(s))))
+ foot('花费 '+u.wood+' 木材和 '+u.gold+' 金币',btn('开通邮路','repair','go',!routeReady(s))))
 }
 function receipt(){
  if(!s.receipt||s.trip||tab>=0||view!=='town')return '';
@@ -449,26 +481,13 @@ function actionLabel(){
  if(s.trip)return ['继续探险 →','tab1'];
  const step=villageStep(s);if(step)return [step.label,step.cmd];
  if(!s.firstRation)return ['拖动物上岗　'+s.people.filter(p=>p.job>=0).length+'/3','guide'];
- if(!s.post)return ['干粮 ×1　去雾桥 →','tab1'];
+ if(!s.post)return ['去雾桥 · 消耗 1 干粮','tab1'];
  if(s.post.ms)return [canPost(s)?'送货中 · '+Math.ceil(s.post.ms/1000)+' 秒':'驿站缺人','tab2'];
  if(routeReady(s))return ['开通邮路 →','tab2'];
  if(s.won)return s.rations?['再访雾桥 · 消耗 1 干粮','tab1']:['查看驿站','tab2'];
- return [s.post.done>=route.upgrade.orders?'扩建驿站 →':s.post.done?'再寄一单 →':'查看首单 →','tab2']
+ return [s.post.done>=route.upgrade.orders?'扩建驿站 · 查看材料 →':'寄送订单 · '+s.post.done+'/'+route.upgrade.orders,'tab2']
 }
 
-function missionReward(){
- const k=trailIndex(s);
- if(k>=0){
-  const e=trails[k];
-  return s.food||s.trip?'奖励　'+e.role+'伙伴 ×1 · 苹果 +'+e.reward:'奖励　苹果 +1 · 解锁短途探险'
- }
- if(s.stage<6)return ['奖励　苹果 +1 · 解锁林边探险','奖励　林场 · 可生产木材','奖励　解锁渡口探险','奖励　集市 · 可赚金币','奖励　解锁农田升级','奖励　农田产量翻倍 · 干粮 +1'][s.stage];
- if(!s.post)return '奖励　邮差铃铛 · 驿站 · 居民分工';
- if(s.trip||s.won&&s.rations&&!s.post.ms)return '奖励　更新订单 · 试寄物资 ×1';
- const c=route.contracts[s.post.contract];
- if(s.post.ms||s.post.done<2||s.won)return '签收奖励　金币 +'+c.coins;
- return '奖励　寄送缩短至 15 秒 · 干粮 +1'
-}
 function nearbyStory(t){
  const e=trails[t.trail],p=s.people[t.i],npc=s.nextResidents[0],second=t.step===1;
  const scene=t.trail?'World/timber-bridge':'World/tree';
@@ -479,7 +498,7 @@ function nearbyStory(t){
  '<i style="left:70%;height:80%">'+img(scene)+'</i><i style="left:85%;height:42%">'+img(t.trail?'World/chest':'food')+'</i>'+
  '<b class="location">'+e.place+'</b><canvas id="walker" width="96" height="96"></canvas><b class="leadName">'+p.name+' · '+p.kind+'</b></div>'+
  '<p class="narration">'+(second?t.last:e.intro)+'</p><div class="storyTalk"><canvas class="speakerFace" width="96" height="96" data-face="cat"></canvas><div class="speech"><b>'+e.role+' · '+npc.name+'</b><p>'+(second?e.offer:e.line)+'</p></div></div>'+
- '<div class="choices">'+buttons+'</div><div class="storyBag">'+missionReward()+'</div></article>'
+ '<div class="choices">'+buttons+'</div></article>'
 }
 
 // Integer grid sprites. 40px huts, 32px portraits. No antialiasing.
@@ -582,6 +601,55 @@ function walkStrip(t){
  c.dataset.frame=f
 }
 
+// Worksite follows the saved simulation clock. Draw the builder outside the dust.
+function paintWork(b,t){
+ const x=centers[b.job],elapsed=b.total-b.left,q=elapsed/b.total;
+ const side=b.job===3?-1:1,to=x+side*46;
+ const origin=b.from??to;
+ const mix=Math.min(1,elapsed/1200);
+ const px=Math.round(origin+(to-origin)*mix);
+ const box=(x,y,w,h,color)=>{ctx.fillStyle=color;ctx.fillRect(Math.round(x),Math.round(y),w,h)};
+ const ink='#4a241a',plank='#ab693d',sun='#ffcf70';
+ if(q<.91){
+  const beam=(a,y,w,h)=>{box(a,y,w,h,ink);box(a+2,y+2,w-4,h-4,plank);box(a+2,y+2,w-4,2,sun)};
+  beam(x-37,109,74,9);
+  if(q>.17)for(const dx of [-31,23])beam(x+dx,58,8,57);
+  if(q>.31)beam(x-36,61,72,8);
+  if(q>.45)beam(x-35,85,70,8);
+  if(q>.59)for(let j=0;j<10;j++)for(const d of [-1,1])beam(x-4+d*j*3,39+j*2,9,8);
+ }else if(b.job===3)sprite('Town/inn-open',x,115);
+ else if(b.fresh)ctx.drawImage(villageSprites[b.job],x-40,38,80,80);
+ else sprite('Town/'+['farm','lumber','shop'][b.job],x,118);
+ if(mix<1)pose(b.worker,'carry',px,t,origin>to);
+ else pose(b.worker,'idle',px,t,side===1);
+ const burst=Math.max(0,1-Math.abs(q-.88)/.12);
+ if(mix===1&&q<.92){
+  // Four hand-positioned hammer poses, head meets the frame at the low point.
+  const phase=Math.floor(elapsed/110)%5;
+  const [dx,dy]=[[2,-12],[6,-11],[10,-6],[12,0],[11,-3]][phase];
+  for(let n=0;n<8;n++)box(to-side*(12+dx*n/7),93+dy*n/7,3,3,ink);
+  const hx=to-side*(12+dx);
+  box(hx-4,89+dy,10,8,ink);box(hx-2,91+dy,6,4,'#b4bbc2');
+  if(phase===3)for(let j=0;j<3;j++)box(hx+(j-1)*6,81+(j===1?-4:0),3,4,sun)
+ }
+ function puff(cx,cy,r){
+  for(const [dr,color,offset] of [[1,'#b78457',0],[0,'#eed2a4',0],[-2,'#fff2d1',-2]]){
+   const a=Math.round(r)+dr;if(a<1)continue;
+   for(let y=-a;y<=a;y++){
+    const w=Math.round(Math.sqrt(a*a-y*y));
+    box(cx-2*w,cy+2*y+offset,4*w+2,2,color)
+   }
+  }
+ }
+ if(q>.18)for(let j=0;j<10;j++){
+  const age=((elapsed+193*j)%860)/860,dx=(j%5-2)*14;
+  const cy=110-(j>=5?12:0)-age*(16+24*burst)-(j>=5?30*burst:0);
+  const size=(2+3*Math.sin(age*Math.PI)+10*burst)*Math.min(1,b.left/360);
+  if(size>1)puff(x+dx+Math.sin(j+age*4)*5,cy,size)
+ }
+ box(x-33,5,66,10,ink);box(x-31,7,62,6,'#815539');box(x-31,7,Math.floor(62*q),6,'#b5ca52');
+}
+
 const $=id=>document.getElementById(id),ctx=$('road').getContext('2d'),art={},key='projectpaw.postroad.15';
 let s,view='town',tab=-1,chosen=0,saved=true,hits=[],lockedUntil=0;
 function initial(){return newVillage()}
@@ -594,10 +662,11 @@ function sync(){
  const now=Math.floor(performance.now()),ms=now-lastTime;
  // Ignore duplicate or backward clock samples without crediting elapsed time twice.
  if(ms<=0)return false;
- lastTime=now;const node=s.trip?.node,got=advance(s,ms);
+ lastTime=now;const buildingNow=s.build,node=s.trip?.node,got=advance(s,ms);
  got.forEach((n,j)=>reward(j,n));
  const pay=runPost(s,ms);
  if(pay){const i=s.people.findIndex((p,k)=>p.job===3&&s.trip?.i!==k);bubbles.push({i,j:2,n:pay,x:648,start:performance.now()});flash('第 '+s.post.done+' 单签收 · 金币 +'+pay)}
+ if(buildingNow&&!s.build){flash(s.history[0]);return true}
  return !!pay||got.some(Boolean)||node!==s.trip?.node
 }
 function save(){try{localStorage.setItem(key,JSON.stringify(s))}catch{saved=false}}
@@ -606,7 +675,7 @@ function sprite(id,x,y){
 }
 const animal=p=>p.kind==='白兔'?'rabbit':'cat';
 const inTown=i=>!!s.people[i]&&s.trip?.i!==i;
-const atJob=j=>s.people.flatMap((p,i)=>inTown(i)&&p.job===j?[i]:[]);
+const atJob=j=>s.people.flatMap((p,i)=>inTown(i)&&s.build?.worker!==i&&p.job===j?[i]:[]);
 function pose(i,action,x,t,left=false,travel=false){
  const forest=view==='forest'&&s.trip,guest=i==='mail-carrier';
  if(guest?(!forest||s.count||forest.step<3):forest?i!==forest.i:!inTown(i))return;
@@ -647,7 +716,7 @@ function paint(t){
  if(away.step>=3&&!s.count)pose('mail-carrier','walk',79+272*progress,t+190);
  }else{
  for(let j=0;j<3;j++){
-  if(!s.levels[j]){sprite('World/tree',centers[j],115);continue}
+  if(!s.levels[j]){if(s.build?.job===j)continue;sprite('World/tree',centers[j],115);continue}
   if(s.levels[j]===1)ctx.drawImage(villageSprites[j],centers[j]-40,38,80,80);
   else sprite('Town/'+['farm','lumber','shop'][j],centers[j],118)
  }
@@ -673,6 +742,7 @@ function paint(t){
  const action=job===0?'hoe':z<9500?(job===2?'carry':'walk'):z<11000?'stretch':z<15200?'sleep':z<17200?'eat':'walk';
  pose(i,action,x,z>=17200?z-17200:z>=15200?z-15200:z>=11000?z-11000:z>=9500?z-9500:z,z>=17200&&action==='walk')
  })}
+ if(s.build)paintWork(s.build,t);
  for(const i of atJob(-1))rest(i,[531,596,661,470][i]??590,t);
  if(selected>=0&&!drag?.moved){const h=hits.find(h=>h[1]===selected);if(h){ctx.fillStyle='#ffdb66';ctx.strokeStyle='#542a1a';ctx.beginPath();ctx.moveTo(h[0]-7,42);ctx.lineTo(h[0]+7,42);ctx.lineTo(h[0],50);ctx.closePath();ctx.fill();ctx.stroke()}}
  }
@@ -711,10 +781,9 @@ function clock(){
  $('bar'+j).value=s.credit[j];
  $('eta'+j).textContent=rate?Math.ceil((unitMs-s.credit[j])/rate/1000)+' 秒后 '+names[j]+' +1':'停产 · 保留 '+Math.floor(s.credit[j]*100/unitMs)+'%';
  });
- const [title,cmd]=actionLabel(),notice=$('notice'),prize=missionReward();
- if(notice.dataset.title!==title||notice.dataset.prize!==prize||notice.dataset.c!==cmd){
-  notice.dataset.title=title;notice.dataset.prize=prize;notice.dataset.c=cmd;
-  notice.textContent=title;const line=document.createElement('small');line.textContent=prize;notice.append(line)
+ const [title,cmd]=actionLabel(),notice=$('notice');
+ if(notice.textContent!==title||notice.dataset.c!==cmd){
+  notice.dataset.c=cmd;notice.textContent=title
  }
  $('toast').hidden=performance.now()>until||!feedback;
  $('toast').textContent=feedback;
@@ -734,6 +803,9 @@ function render(){
 document.addEventListener('click',e=>{
  const c=e.target.closest('[data-c]')?.dataset.c;if(!c)return;
  sync();const n=Number(c.at(-1));
+ if(s.build&&!['reset','dismiss','hide','base','working','tab3'].includes(c)){
+  flash(villageStep(s).label);render();return
+ }
  if(c.startsWith('post'))post(n);else cancel();
  if(c==='dismiss')s.receipt=null;
  if(c==='base'){tab=-1;view='town'}
@@ -744,8 +816,9 @@ document.addEventListener('click',e=>{
  }
  if(c==='harvesting')flash('苹果熟了就能带上它出门');
  if(c==='shortTrip'){startTrail(s);if(s.trip){view='forest';tab=1;lockedUntil=performance.now()+280;bubbles.length=0}}
- if(c==='grow')flash(growVillage(s));
- if(c.startsWith('improve')){const msg=improveVillage(s,n);if(msg)flash(msg);if(!upgradeCost(s,n))tab=-1}
+ const wasBuilding=!!s.build;
+ if(c==='grow'){flash(growVillage(s));if(s.build){tab=-1;view='town'}}
+ if(c.startsWith('improve')){const msg=improveVillage(s,n);if(msg)flash(msg);if(s.build){tab=-1;view='town'}}
 
  if(c.startsWith('help')){
  const amount=assist(s,n);if(amount)flash(rules.opening[n].label+'完成 · '+names[n]+' +'+amount);
@@ -763,7 +836,11 @@ document.addEventListener('click',e=>{
  if(c.startsWith('act')&&s.trip){
  if(performance.now()<lockedUntil)return;lockedUntil=performance.now()+300;
  const joined=s.trip.node==='near'?finishTrailStep(s,n):journey(s,n);if(!s.trip){view='town';tab=-1;feedback='';bubbles.length=0;if(joined)flash(joined)}}
- if(c==='repair'&&routeReady(s)){upgrade(s);view='town';tab=-1;flash('邮路开通 · 以后每单只需 15 秒')}
+ if(c==='repair'&&routeReady(s)){flash(upgrade(s));view='town';tab=-1}
+ if(!wasBuilding&&s.build){
+  s.build.from=hits.find(h=>h[1]===s.build.worker)?.[0]??centers[s.build.job];
+  s.receipt=null;feedback='';cancel()
+ }
  if(c==='reset'&&confirm('清空本次小镇进度并重新开始？')){s=initial();cancel();lastTime=Math.floor(performance.now());feedback="";bubbles.length=0;tab=-1;view='town';chosen=0}
  render()
 });
@@ -797,7 +874,7 @@ function effects(t){
  ctx.font='bold 12px Arial';ctx.fillStyle='#285e3c';ctx.fillText('+'+b.n,x-3,y+4);ctx.restore();
  }}
 function assign(i,j){
- const p=s.people[i];if(!p||!s.levels[j]||i===s.trip?.i||(!rules.jobs[j]&&!(j===3&&s.post)))return;
+ const p=s.people[i];if(s.build||!p||!s.levels[j]||i===s.trip?.i||(!rules.jobs[j]&&!(j===3&&s.post)))return;
  if(p.job===j){flash(p.name+' 已在'+jobName(j)+'工作');return}
  p.job=j;if(j===3){flash(p.name+' 到驿站值班');return}
  const prior=s.stage,granted=grantRation(s);if(granted)flash('全员上岗 · 获得旅行干粮 +1');
@@ -829,7 +906,7 @@ function post(j){
 }
 const road=$('road');
 road.onpointerdown=e=>{
- if(e.button!==0||drag)return;
+ if(s.build||e.button!==0||drag)return;
  const h=residentAt(e);
  if(!h)return;
  tab=-1;selected=h[1];drag={id:e.pointerId,i:selected,x:e.clientX,y:e.clientY,moved:false};
@@ -844,7 +921,7 @@ road.onpointermove=e=>{
  const ghost=$('ghost');ghost.hidden=false;ghost.style.left=e.clientX+'px';ghost.style.top=e.clientY+'px'
 };
 road.onpointerup=e=>{
- if(e.button!==0||drag&&drag.id!==e.pointerId)return;
+ if(s.build||e.button!==0||drag&&drag.id!==e.pointerId)return;
  sync();const [x,y]=point(e),j=target(e);
  if(drag){
  const i=drag.i;
