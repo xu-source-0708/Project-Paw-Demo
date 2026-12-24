@@ -1,8 +1,8 @@
 <!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1"><title>Project Paw · 雾桥邮路</title>
 <style>
-*{box-sizing:border-box}body{margin:0;color:#4e2c22;font:16px "Microsoft YaHei",sans-serif;background:#80aafc;--ink:#532d21;--h:min(15.31vw,28vh);--bar:6vh}canvas{position:fixed;width:100%;image-rendering:pixelated}#desk{height:100%;image-rendering:auto}#road{height:var(--h);bottom:var(--bar);cursor:pointer}button{cursor:pointer;color:inherit;font:inherit;font-weight:700;border:2px solid #7b4530;border-radius:10px;background:#ffe8b5;box-shadow:inset 0 2px #fff3d5,0 3px #77402c;padding:7px 14px}button:hover:enabled{filter:brightness(1.08);transform:translateY(-1px)}button:active:enabled{transform:translateY(2px)}button:disabled{opacity:.6;cursor:default;box-shadow:none}img{image-rendering:pixelated;vertical-align:middle;object-fit:contain}button img,.chip img{height:24px;margin-right:5px}
+*{box-sizing:border-box}body{margin:0;color:#4e2c22;font:16px "Microsoft YaHei",sans-serif;background:#80aafc;--ink:#532d21;--h:min(15.31vw,28vh);--bar:max(44px,6vh)}canvas{position:fixed;width:100%;image-rendering:pixelated}#desk{height:100%;image-rendering:auto}#road{height:var(--h);bottom:var(--bar);cursor:pointer}button{cursor:pointer;color:inherit;font:inherit;font-weight:700;border:2px solid #7b4530;border-radius:10px;background:#ffe8b5;box-shadow:inset 0 2px #fff3d5,0 3px #77402c;padding:7px 14px}button:hover:enabled{filter:brightness(1.08);transform:translateY(-1px)}button:active:enabled{transform:translateY(2px)}button:disabled{opacity:.6;cursor:default;box-shadow:none}img{image-rendering:pixelated;vertical-align:middle;object-fit:contain}button img,.chip img{height:24px;margin-right:5px}
 #overlay{position:absolute;inset:0 0 calc(var(--bar) + var(--h)) 0;display:grid;place-items:center;padding:14px;pointer-events:none}main{pointer-events:auto;background:#fff2d2;border:4px solid var(--ink);border-radius:20px;box-shadow:inset 0 0 0 5px #e3a55d,0 6px #a75a35,0 15px 32px #21385159;width:min(734px,96vw);max-height:calc(100vh - var(--bar) - var(--h) - 32px);overflow:auto;padding:18px 23px 21px}
-header,nav,.line,.row,.chip,.controls,.group{display:flex;align-items:center;gap:10px}header,.line,.row{justify-content:space-between}header{flex-wrap:wrap}h1,h2,p{margin:0}h1{font-size:23px;letter-spacing:2px}h2{font-size:20px}.chip{background:#f6dcaa;border-radius:16px;padding:3px 10px;font-weight:bold;gap:2px}.group{gap:7px}nav{margin:15px 0 12px;gap:7px}nav button{flex:1;padding:6px 2px}button.on,.go{background:#29746a;color:#fff4c7;box-shadow:inset 0 2px #61a28c,0 3px #552c1f}small,.hint{font-size:14px;color:#81553c}p{line-height:1.65}.hint{margin:10px 0 4px}.row{padding:9px 4px;border-bottom:2px dashed #e7c490;flex-wrap:wrap}.row:last-child{border:0}.row .person{min-width:130px;flex:1}.person small{display:block;margin-top:3px}.row button{font-size:14px;padding:6px 11px}.portrait{width:65px;height:56px;overflow:hidden;position:relative}.portrait img{height:96px;position:absolute;left:-16px;bottom:-6px}.hero{background:#ffe3ac;border:2px solid #dfac6c;padding:12px;border-radius:12px;display:flex;align-items:center;gap:20px;margin-top:12px}.hero img{width:84px;max-height:86px}.hero div{flex:1}.hero p{margin-top:4px}.foot{display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:10px;flex-wrap:wrap}.controls{position:fixed;right:1vw;bottom:calc(var(--bar) + 1.8vh);gap:7px}.controls button{padding:6px}.controls img{height:clamp(22px,2.6vw,46px);margin:0}#notice{position:fixed;left:1vw;bottom:calc(var(--bar) + 1.8vh);font-size:14px}#clock{font-variant-numeric:tabular-nums}.log{max-height:228px;overflow:auto}.log p{padding:6px 0;border-bottom:1px dashed #ccab7c}progress{accent-color:#30796a;width:100%}#close{padding:2px 10px;font-size:19px}.tag{color:#21695b;font-weight:bold}.red{color:#ac372a}#save{color:#9e3422}
+header,nav,.line,.row,.chip,.controls,.group{display:flex;align-items:center;gap:10px}header,.line,.row{justify-content:space-between}header{flex-wrap:wrap}h1,h2,p{margin:0}h1{font-size:23px;letter-spacing:2px}h2{font-size:20px}.chip{background:#f6dcaa;border-radius:16px;padding:3px 10px;font-weight:bold;gap:2px}.group{gap:7px}nav{margin:15px 0 12px;gap:7px}nav button{flex:1;padding:6px 2px}button.on,.go{background:#29746a;color:#fff4c7;box-shadow:inset 0 2px #61a28c,0 3px #552c1f}small,.hint{font-size:14px;color:#81553c}p{line-height:1.65}.hint{margin:10px 0 4px}.row{padding:9px 4px;border-bottom:2px dashed #e7c490;flex-wrap:wrap}.row:last-child{border:0}.row .person{min-width:130px;flex:1}.person small{display:block;margin-top:3px}.row button{font-size:14px;padding:6px 11px}.portrait{width:65px;height:56px;overflow:hidden;position:relative}.portrait img{height:96px;position:absolute;left:-16px;bottom:-6px}.hero{background:#ffe3ac;border:2px solid #dfac6c;padding:12px;border-radius:12px;display:flex;align-items:center;gap:20px;margin-top:12px}.hero img{width:84px;max-height:86px}.hero div{flex:1}.hero p{margin-top:4px}.foot{display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:10px;flex-wrap:wrap}.controls{position:fixed;right:1vw;bottom:0;height:var(--bar);gap:7px}.controls button{padding:3px;display:grid;place-items:center}.controls img{height:min(46px,calc(var(--bar) - 18px));margin:0}#notice{position:fixed;left:1vw;bottom:calc(var(--bar) + 1.8vh);font-size:14px}#clock{font-variant-numeric:tabular-nums}.log{max-height:228px;overflow:auto}.log p{padding:6px 0;border-bottom:1px dashed #ccab7c}progress{accent-color:#30796a;width:100%}#close{padding:2px 10px;font-size:19px}.tag{color:#21695b;font-weight:bold}.red{color:#ac372a}#save{color:#9e3422}
 @media(max-width:660px){body{font-size:14px}main{padding:14px}.hero img{width:52px}.chip{padding:2px 6px}.group{gap:4px}.row .person{min-width:90px}button,.row button{padding:5px}.portrait{width:52px}header h1{font-size:17px}nav img{display:none}.controls button{padding:3px}}
 .meters{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}
 .meter{background:#f7dfaf;border-radius:10px;padding:7px 10px}
@@ -734,12 +734,62 @@ function roadY(x,bridge){
  }
  return fieldY
 }
-function crossBridge(i,t){
- // One crossing takes six complete walk cycles. Turn only on the banks.
- const half=6*clips[animal(s.people[i])+'walk'].d.reduce((a,b)=>a+b,0);
- const phase=(t+half/2)%(2*half),left=phase>=half;
- const offset=Math.round(168*(left?2-phase/half:phase/half)-84);
- pose(i,'walk',townBridge+offset,t,left)
+// Cosmetic state only. Each free resident has their own pace, itinerary and pauses.
+const wanderers=new WeakMap();
+const walkingZones=[[36,119],[124,232],[236,344],[349,464],[634,709],[712,798]];
+function shuffled(items,random){
+ for(let n=items.length-1;n>0;n--){
+  const j=Math.floor(random()*(n+1));
+  [items[j],items[n]]=[items[n],items[j]]
+ }
+ return items
+}
+function newRoamer(x,t,random=Math.random){
+ return {x,at:t,route:[],pauses:[],random,speed:32+random()*7,left:x<=townBridge}
+}
+function chooseLeg(w){
+ const rnd=w.random;
+ // Visit both banks, keeping stops on a bank together to avoid bridge shuttles.
+ if(!w.route.length){
+  const west=shuffled([0,1,2,3],rnd),east=shuffled([4,5],rnd);
+  w.route=w.x<=townBridge?[...west,...east]:[...east,...west];
+  if(w.x!==townBridge&&walkingZones[w.route[0]].some(x=>Math.abs(w.x-x)<50)){
+   [w.route[0],w.route[1]]=[w.route[1],w.route[0]]
+  }
+ }
+ const [lo,hi]=walkingZones[w.route.shift()];
+ const target=Math.round(lo+(hi-lo)*rnd());
+ w.goal=Math.abs(target-w.x)>=65?target:Math.abs(lo-w.x)>Math.abs(hi-w.x)?lo:hi;
+ w.left=w.goal<w.x;w.from=w.x;w.elapsed=0;
+ w.travel=Math.abs(w.goal-w.from)*1000/w.speed;
+ if(!w.pauses.length)w.pauses=shuffled(['look','idle','stretch','look','sleep','stretch'],rnd);
+ const pause=w.pauses.shift();
+ w.actions=pause==='sleep'?['idle','lie','sleep','sleep','rise','idle']:[pause];
+}
+function roamingFrame(w,t,kind){
+ const dt=Math.max(0,Math.min(250,t-w.at));w.at=t;
+ if(!w.actions)chooseLeg(w);
+ w.elapsed+=dt;
+ if(w.elapsed<w.travel){
+  w.x=w.from+(w.goal-w.from)*w.elapsed/w.travel;
+  return ['walk',Math.round(w.x),w.elapsed,w.left]
+ }
+ w.x=w.goal;
+ let time=w.elapsed-w.travel;
+ for(const name of w.actions){
+  const action=name==='rise'?'lie':name;
+  const length=clips[kind+action].d.reduce((a,b)=>a+b,0);
+  if(time<length)return [action,w.goal,name==='rise'?Math.max(0,length-1-time):time,w.left];
+  time-=length
+ }
+ w.actions=null;return ['idle',w.goal,0,w.left]
+}
+function roam(i,t){
+ const p=s.people[i];
+ if(!wanderers.has(p))wanderers.set(p,newRoamer([townBridge,654,743,390][i]??200,t));
+ const w=wanderers.get(p);
+ const [action,x,clock,left]=roamingFrame(w,t,animal(p));
+ pose(i,action,x,clock,left)
 }
 function nearParapet(bridge){
  const fill=(x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(bridge+x,y,w,h)};
@@ -774,9 +824,9 @@ function pose(i,action,x,t,left=false,travel=false){
  }
  ctx.restore();if(!guest)hits.push([x,i,action,f,footY]);
 }
-function rest(i,x,t,onDuty=false){
+function dutyRest(i,x,t){
  const kind=animal(s.people[i]);
- const order=onDuty?['idle','look','idle','idle']:['idle','look','stretch','idle','lie','sleep','sleep','rise','idle','look'];
+ const order=['idle','look','idle','idle'];
  const duration=a=>clips[kind+(a==='rise'?'lie':a)].d.reduce((sum,n)=>sum+n,0);
  let clock=(Math.floor(t*(1+i*.037))+i*2021)%order.reduce((sum,a)=>sum+duration(a),0);
  for(const a of order){
@@ -812,7 +862,7 @@ function paint(t){
  sprite('World/mailbox',697,116);if(s.won){sprite('World/chest',600,116);sprite('Icons/bell',646,43)}
  const workers=atJob(3);
  workers.forEach((i,k)=>{const x=workers.length===1?628+(s.post.ms?Math.round(46*Math.sin(t/1100)):0):622+k*44;
- if(s.post.ms)pose(i,'walk',x,t,true,true);else rest(i,x,t,true)});
+ if(s.post.ms)pose(i,'walk',x,t,true,true);else dutyRest(i,x,t)});
  }
  if(hover>=0&&(drag||performance.now()<focusUntil)){
  const [a,b]=zones[hover];ctx.save();ctx.fillStyle='#ffdf5945';ctx.strokeStyle='#ffed82';ctx.lineWidth=2;ctx.beginPath();ctx.roundRect(a,6,b-a,116,8);ctx.fill();ctx.stroke();ctx.restore()
@@ -821,16 +871,13 @@ function paint(t){
  let group=atJob(job);
  group.forEach((i,k)=>{
  const z=(t+3100*i)%23000,dx=(k-(group.length-1)/2)*Math.min(56,114/Math.max(1,group.length-1));
- let x=(group.length>1?[134,285,432]:[157,307,437])[job]+dx;
+ let x=Math.min(464,(group.length>1?[134,285,414]:[157,307,437])[job]+dx);
  if(group.length===1&&job>0)x+=Math.round(30*(z<9500?2*z/9500-1:z<17200?1:1-2*(z-17200)/5800));
  const action=job===0?'hoe':z<9500?(job===2?'carry':'walk'):z<11000?'stretch':z<15200?'sleep':z<17200?'eat':'walk';
  pose(i,action,x,z>=17200?z-17200:z>=15200?z-15200:z>=11000?z-11000:z>=9500?z-9500:z,z>=17200&&action==='walk')
  })}
  if(s.build)paintWork(s.build,t);
- for(const i of atJob(-1)){
-  if(i===0&&s.people.length===1)crossBridge(i,t);
-  else rest(i,[476,632,705,766][i]??720,t)
- }
+ for(const i of atJob(-1))roam(i,t);
  const site=workSite(s);if(site)paintPlot(site,t);
  if(selected>=0&&!drag?.moved){const h=hits.find(h=>h[1]===selected);if(h){const top=h[4]-78;ctx.fillStyle='#ffdb66';ctx.strokeStyle='#542a1a';ctx.beginPath();ctx.moveTo(h[0]-7,top);ctx.lineTo(h[0]+7,top);ctx.lineTo(h[0],top+8);ctx.closePath();ctx.fill();ctx.stroke()}}
  }
