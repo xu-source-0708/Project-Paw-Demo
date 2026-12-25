@@ -322,7 +322,7 @@ function traitInfo(p){
 function battlePanel(t){
  const b=t.battle,e=foes[b.id],p=s.people[t.i],ready=b.phase==='ready',done=b.phase==='result',st=combatStats(p);
  const title=ready?e.place+' · 遭遇':done?(b.win?'赶跑了'+e.name:'绕条小路'):'自动战斗 · '+weapons[p.weapon].name;
- const report=done?(b.win?e.win+(t.rescue?' 栗酥想跟你一起回村。':''):b.id===3?'巡桥鸦领着橘猫躲进了树洞。下次带个力气大的伙伴来帮忙吧。':'没能赶跑'+e.name+'。拍拍身上的土，从旁边的小路继续走吧。'):e.intro;
+ const report=done?(b.win?e.win+(t.rescue?' 栗酥想跟你一起回村。':''):b.id===3?'巡桥鸦领着橘猫躲进了树洞。下次让好斗的伙伴带把木锤来吧。':'没能赶跑'+e.name+'。拍拍身上的土，从旁边的小路继续走吧。'):e.intro;
  return '<section class="duel"><div class="line"><h2>'+title+'</h2><small>'+(ready?'选择武器 · 普通品质':e.place)+'</small></div>'+
  '<div class="fighters"><div>'+p.name+' · '+p.kind+' <span id="allyHP"></span><progress id="allyLife" max="'+st.hp+'" value="'+st.hp+'"></progress></div>'+
  '<div>'+e.name+' <span id="foeHP"></span><progress id="foeLife" max="'+e.hp+'" value="'+e.hp+'"></progress></div></div>'+
@@ -330,7 +330,7 @@ function battlePanel(t){
  '<p class="report" id="fightText">'+report+'</p>'+
  (ready?'<div class="arsenal">'+weapons.map((w,i)=>btn('<canvas class="weaponIcon" width="32" height="32" data-weapon="'+i+'"></canvas><b>'+w.name+'</b><small>'+w.tip+'</small>','gear'+i,p.weapon===i?'on':'')).join('')+'</div>'+
  traitInfo(p)+'<div class="line"><b>攻击 '+st.hit+' · 每 '+weapons[p.weapon].delay/1000+' 秒一次</b>'+btn('开始战斗','fight','go')+'</div>':
- done?'<div class="line"><b>'+(b.win?(b.extra?'幸运加成 · ':'')+'返村带回 '+names[e.item]+' × '+b.amount:'没有战利品 · 保留冒险进度')+'</b>'+btn('继续赶路','onward','go')+'</div>':
+ done?'<div class="line"><b>'+(b.win?(b.extra?'幸运加成 · ':'')+'返村带回 '+names[e.item]+' × '+b.amount:'没有战利品 · 保留冒险进度')+'</b>'+(canReturn(s)?btn('直接回村 · 只带战利品','returnEarly'):'')+btn(canReturn(s)?'去渡口帮忙':'继续赶路','onward','go')+'</div>':
  traitInfo(p)+'<div class="line"><small>收起后会继续战斗，结束后等你回来。</small>'+btn('收起','hide')+'</div>')+'</section>'
 }
 // Integer-pixel weapon silhouettes, shared by equipment cards and combat frames.
@@ -494,12 +494,12 @@ function marketReady(s){
 function marketStaff(s){
  return s.build?.job===2?0:s.people.filter((p,i)=>p.job===2&&i!==s.trip?.i&&i!==s.build?.worker).length
 }
-function marketSpeed(s){return 2*s.levels[2]*marketStaff(s)}
+function marketSpeed(s){return 2*s.levels[2]*marketStaff(s)*(s.stage===4&&!s.market.sold?5:1)}
 // Advance to the next sale or restock. Time spent out of stock earns no credit.
 function produce(s,ms){
- const rates=income(s),gain=[0,0,0],m=s.market,speed=marketSpeed(s);
+ const rates=income(s),gain=[0,0,0],m=s.market;
  while(ms>0){
-  const j=m.item,active=speed&&marketReady(s);
+  const speed=marketSpeed(s),j=m.item,active=speed&&marketReady(s);
   let dt=ms;
   if(active)dt=Math.min(dt,Math.ceil((unitMs-s.credit[2])/speed));
   else if(speed&&j>=0&&rates[j]){
@@ -589,11 +589,13 @@ function advanceVillage(s){
  else if(s.stage===4&&s.market.sold){s.stage=s.levels[0]===1?5:6;note(s,'第一笔生意开张了。')}
 }
 const siteName=j=>jobs[j];
-function beginWork(s,job,main){
+const stallTimber=4;
+function beginWork(s,job,main,timber=false){
+ if(timber&&(main||job!==2))return '';
  if(s.build||s.trip)return '请先等手头的事忙完';
  const fresh=!s.levels[job],worker=fresh?job:1;
  if(!s.people[worker])return '';
- const work=main?villageWork[s.stage]:villageRepairs[job],key=keys[work.item];
+ const work=timber?{cost:stallTimber,item:1}:main?villageWork[s.stage]:villageRepairs[job],key=keys[work.item];
  if(s[key]<work.cost)return '还差 '+(work.cost-s[key])+' '+names[work.item];
  s[key]-=work.cost;
  const total=fresh?5000:4000;
@@ -607,9 +609,9 @@ function growVillage(s,i,j){
  if(work.worker!==i)return '这里需要'+s.people[work.worker].name+'来帮忙';
  return beginWork(s,work.job,true)
 }
-function improveVillage(s,j){
+function improveVillage(s,j,timber=false){
  if(s.stage<6||!upgradeCost(s,j))return '';
- return beginWork(s,j,false)
+ return beginWork(s,j,false,timber)
 }
 function finishWork(s){
  const b=s.build;if(!b||b.left>0)return;
@@ -646,13 +648,14 @@ function roadReply(t,later){
  }
  return options(prev,later)[n][2]
 }
+function roadStat(t,n){return n?(t.path[1]?'wit':'charm'):'power'}
 function journey(a,n,roll=1+Math.floor(Math.random()*6)){
  const t=a.trip;if(!t||t.battle||t.node==='near')return;
  const pair=options(t,a.count)[n];if(!pair)return;
  const p=a.people[t.i];let msg=pair[1],detail='';
  if(t.step===2){const j=n?1:t.path[0]?0:2;t.loot[j]++;detail=names[j]+' +1'}
  if(t.step===3){
- const stat=n?(t.path[1]?'wit':'charm'):'power',v=p[stat],pass=v+roll>=6;
+ const stat=roadStat(t,n),v=p[stat],pass=v+roll>=6;
  const e=roadStop(t,a.count);
  t.passed=pass;if(!pass)msg=e.miss[n?1+t.path[1]:0]+e.afterMiss;
  detail=['力量','机敏','亲和'][stats.indexOf(stat)]+' '+v+' + 骰子 '+roll+' / 需要 6'+(pass?'　成功 · 木材 +2':'　未通过');
@@ -662,6 +665,19 @@ function journey(a,n,roll=1+Math.floor(Math.random()*6)){
  t.path.push(n);t.step++;
  t.detail=detail;
  if(t.step<route.stops.length){t.last=msg;note(a,msg+(detail?'　'+detail:''));return}
+ settleRoad(a,false)
+}
+function canReturn(a){
+ const t=a.trip;
+ return a.count>=2&&t?.node==='road'&&t.step===0&&t.battle?.phase==='result'
+}
+function returnEarly(a){
+ if(!canReturn(a))return;
+ leaveBattle(a);
+ settleRoad(a,true)
+}
+function settleRoad(a,early){
+ const t=a.trip,p=a.people[t.i];
  t.loot.forEach((v,j)=>a[keys[j]]+=v);a.count++;a.trip=null;
  if(a.count===1&&!a.people.some(r=>r.name==='铃铛')){
   a.people.push({name:'铃铛',kind:'白兔',talent:'识途',trait:'热心',power:2,wit:5,charm:3,job:-1})
@@ -673,18 +689,24 @@ function journey(a,n,roll=1+Math.floor(Math.random()*6)){
  }
  prepareParty(a);
  a.receipt={loot:t.loot,by:p.name,first:a.count===1,rescue:!!t.rescue};
- note(a,p.name+(a.count===1?'和铃铛一起回到了村里。':'带回了一枚雾桥邮戳。')+describe(t.loot))
+ note(a,p.name+(early?'抄小路回到了村里。':a.count===1?'和铃铛一起回到了村里。':'带回了一枚雾桥邮戳。')+describe(t.loot))
 }
 
+function absence(p){
+ const j=p.job;
+ if(j<0)return '待命中，村里照常开工';
+ if(j===2)return marketStaff(s)===1?'无人摆摊，交易暂停':'集市少一人摆摊';
+ return names[j]+'每分钟少产 '+Number((workerRate(s,j)*workFactor(p,j)).toFixed(2))
+}
 function travel(){
  const t=s.trip;
  if(!t){
   const near=s.stage<6,q=villageStep(s);
   if(s.build||near&&q.cmd!=='shortTrip')return hero(s.stage===2?'wood':s.stage>=4?'coin':'food',q.label,s.stage===2?'林场需要一位伙伴。木材备好后就能去渡口。':'先回村庄完成眼前的事。')+foot('苹果 × '+s.food,btn('回到村庄','base','go'));
   const p=s.people[chosen],cost=tripCost(p),place=near?trails[trailIndex(s)].place:'雾桥';
-  return '<p class="hint">'+place+' · 选一名伙伴出发。遇到怪物可以挑选武器，战利品回村入库。</p>'+
+  return '<p class="hint">'+place+' · '+(s.count&&!s.savedCat?'栗树林里传来求救声。栗壳怪很耐打，看看谁有好斗特质。':'选一名伙伴出发，战利品回村入库。')+'</p>'+
    s.people.map((r,i)=>'<div class="row">'+who(r)+'<small>'+jobName(r.job)+' · '+tripCost(r)+' 苹果</small>'+btn(chosen===i?'已选中':'选择','pick'+i,chosen===i?'on':'')+'</div>').join('')+
-   traitInfo(p)+foot('消耗 '+cost+' 苹果 · '+(p.job<0?'待命中':'出发后暂停本人的工作'),btn(s.food>=cost?'出发去'+place:'苹果不足',near?'shortTrip':'start','go',s.food<cost))
+   traitInfo(p)+foot('消耗 '+cost+' 苹果 · '+absence(p),btn(s.food>=cost?'出发去'+place:'苹果不足',near?'shortTrip':'start','go',s.food<cost))
  }
  if(t.battle)return battlePanel(t);
  if(t.node==='near')return nearbyStory(t);
@@ -707,7 +729,7 @@ function travel(){
  const scenery=[['World/tree',3,75],['World/bush',11,26],['World/tree',97,84],['World/bush',91,22],...scene]
  .map(([id,x,h])=>'<i style="left:'+x+'%;height:'+h+'%">'+img(id)+'</i>').join('');
  const recap=t.last?'<div class="storyRecap">'+t.last+(t.detail?'<strong>'+t.detail+'</strong>':'')+'</div>':'';
- const actions=options(t,later).map((o,i)=>btn(o[0],'act'+i,'go')).join('');
+ const actions=options(t,later).map((o,i)=>btn(o[0]+(k===3?'<small> · '+['力量','机敏','亲和'][stats.indexOf(roadStat(t,i))]+' '+p[roadStat(t,i)]+' + 骰子 ≥ 6</small>':''),'act'+i,'go')).join('');
  return '<article class="story"><button class="foldStory" aria-label="收起" data-c="hide">×</button>'+
  '<section class="hero"><h2>'+e.title+'</h2><span class="mission">'+task+'</span><b>'+(k+1)+' / '+route.stops.length+'</b></section>'+
  '<div class="trail scene'+k+'"><i class="trailHills"></i><i class="trailPath" style="background-image:url('+images['World/path']+')"></i>'+scenery+
@@ -727,21 +749,26 @@ function marketStatus(){
 }
 function marketPanel(){
  const m=s.market,cost=upgradeCost(s,2);
- return hero('coin','集市 · '+s.levels[2]+' 级','每人每 '+30/s.levels[2]+' 秒卖出 1 件。选好商品后自动出售，成交时扣库存。')+
- [0,1].map(j=>'<div class="row"><b>'+img(icons[j])+names[j]+' × '+s[keys[j]]+'</b><span>1 '+names[j]+' → '+prices[j]+' 金币</span><div class="group">保留 '+btn('−','less'+j,'',m.reserve[j]<=1-j)+'<b>'+m.reserve[j]+'</b>'+btn('＋','more'+j)+'</div>'+btn(m.item===j?'已选择':'出售'+names[j],'sell'+j,m.item===j?'on':'go')+'</div>').join('')+
+ return hero('coin','集市 · '+s.levels[2]+' 级',(s.stage===4&&!m.sold?'一人摆摊，首单只需 6 秒。之后':'')+'每人每 '+30/s.levels[2]+' 秒卖出 1 件。选好商品后自动出售，成交时扣库存。')+
+ [0,1].map(j=>'<div class="row"><b>'+img(icons[j])+names[j]+' × '+s[keys[j]]+'<small>　可卖 '+Math.max(0,s[keys[j]]-m.reserve[j])+'</small></b><span>1 '+names[j]+' → '+prices[j]+' 金币</span><div class="group">保留 '+btn('−','less'+j,'',m.reserve[j]<=1-j)+'<b>'+m.reserve[j]+'</b>'+btn('＋','more'+j)+'</div>'+btn(m.item===j?'已选择':'出售'+names[j],'sell'+j,m.item===j?'on':'go')+'</div>').join('')+
  '<div class="meter"><div class="line"><b id="tradeState">'+marketStatus()+'</b><small>'+marketStaff(s)+' 人摆摊 · 累计售出 '+m.sold+' 件</small></div><progress id="tradeBar" max="'+unitMs+'" value="'+s.credit[2]+'"></progress></div>'+
- '<p class="hint">交易至少留 1 个苹果供冒险使用。库存不足或无人上岗时暂停，补足后自动继续。</p>'+
- foot(btn('回村庄','base'),s.stage>=6&&cost?btn('升级至每人 15 秒一件 · '+cost,'improve2','go',!!s.trip):btn('收起','hide'))
+ '<p class="hint">交易至少留 1 个苹果供冒险使用。缺货时可减少保留量或派人补货。'+(s.stage>=6&&cost?'升级后每人 15 秒卖一件，金币或木材任选一种。':'')+'</p>'+
+ foot(btn('回村庄','base'),s.stage>=6&&cost?btn('升级 · '+cost,'improve2','go',!!s.trip)+btn('升级 · '+stallTimber+' 木材','timber2','',!!s.trip):btn('收起','hide'))
 }
 function receipt(){
  if(!s.receipt||s.trip||tab>=0||view!=='town')return '';
- return '<div class="line"><strong>'+(s.receipt.rescue?'栗酥跟着伙伴回村了':s.receipt.first?'铃铛跟着伙伴回村了':s.receipt.by+'从雾桥回来了')+'</strong>'+btn('×','dismiss')+'</div><p>带回 '+describe(s.receipt.loot)+'</p>'
+ return '<div class="line"><strong>'+(s.receipt.rescue?'栗酥跟着伙伴回村了':s.receipt.first?'铃铛跟着伙伴回村了':s.receipt.by+'从雾桥回来了')+'</strong>'+btn('×','dismiss')+'</div><p>'+(describe(s.receipt.loot)?'带回 '+describe(s.receipt.loot):'这趟空手而归，伙伴已回村。')+'</p>'
 }
 function actionLabel(){
  if(s.trip)return [s.trip.battle?({ready:'选择武器',fight:'战斗中',result:'查看战果'})[s.trip.battle.phase]:'继续探险 →','tab1'];
  const step=villageStep(s);if(step)return [step.label,step.cmd];
- if(s.savedCat&&s.levels.every(l=>l>=2))return ['试玩主线完成 · 再访雾桥消耗 1 苹果','tab1'];
- return [(s.count?'再访雾桥':'探索雾桥')+' · 消耗 1 苹果','tab1']
+ if(s.savedCat&&s.levels.every(l=>l>=2))return ['试玩主线完成 · 再访雾桥','tab1'];
+ if(s.savedCat){
+  if(s.levels[1]<2)return ['升级林场 · '+Math.min(2,s.gold)+'/2 金币','post1'];
+  return ['升级集市 · 2 金币或 '+stallTimber+' 木材','tab2']
+ }
+ if(s.food<1)return ['去农田收苹果 · 0/1','post0'];
+ return [(s.count?'再访雾桥 · 去栗树林看看':'探索雾桥')+' · 消耗 '+tripCost(s.people[chosen])+' 苹果','tab1']
 }
 
 function nearbyStory(t){
@@ -1246,11 +1273,12 @@ document.addEventListener('click',e=>{
  if(battle&&tab===1){
   if(/^gear[0-3]$/.test(c)&&battle.phase==='ready')s.people[s.trip.i].weapon=n;
   if(c==='fight')fight(s);
+  if(c==='returnEarly'&&canReturn(s)){returnEarly(s);view='town';tab=-1;bubbles.length=0;feedback=''}
   if(c==='onward'){leaveBattle(s);lockedUntil=performance.now()+300}
  }
  const wasBuilding=!!s.build;
  if(c==='showSite'){tab=-1;view='town';flash(villageStep(s).label)}
- if(c.startsWith('improve')){const msg=improveVillage(s,n);if(msg)flash(msg);if(s.build){tab=-1;view='town'}}
+ if(c.startsWith('improve')||c==='timber2'){const msg=improveVillage(s,n,c==='timber2');if(msg)flash(msg);if(s.build){tab=-1;view='town'}}
 
 
  if(c.startsWith('tab')){tab=n;view=n===1&&s.trip?'forest':'town'}
